@@ -110,11 +110,11 @@ Planned features (the author will add these):
 
 ## Time spent
 
-TODO: Over 4 hours
+Over 4 hours
 
 ## AI usage notes
 
-- in this project, i spent time to change the assumptions about the this app allow for booking for the ticket platform concept, so it direct into choose the booking with seat rules, a large system in while we just need a small platform for small event to signup with username and email to register. And in default, AI choose the standard clean architecture with very detail, i have to hold this assumption and force AI working on simple architecture to get the final MVP first.
+- In this project, i spent time to change the assumptions about the this app allow for booking for the ticket platform concept, so it direct into choose the booking with seat rules, a large system in while we just need a small platform for small event to signup with username and email to register. And in default, AI choose the standard clean architecture with very detail, i have to hold this assumption and force AI working on simple architecture to get the final MVP first.
 i try to verify the unit tests and integration tests and make sure i have some meaning tests. And i verify the application i the browser like a end user.
 
 ## More
