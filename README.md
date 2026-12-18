@@ -2,9 +2,28 @@
 
 Seats is a small web app for entertainment events such as fan meetings and small concerts. An admin creates an event with one total capacity. Visitors search events, open an event page and sign up with a name and an email. The first sign-ups are confirmed. After the event is full, people join a waitlist. When a confirmed attendee cancels, the first person on the waitlist takes the seat in the same operation. The event page updates live. There is no payment, no seat choice and no area choice.
 
-## Set up and run
+## Run the whole app with one command
 
-Requirements: Node 22 and Docker.
+Requirements: Docker (with Compose). Nothing else.
+
+```bash
+docker compose up --build
+```
+
+This starts four containers: `web` (nginx serving the React app and proxying `/api/` to the backend, with the settings server-sent events need), `api` (the Node backend; it waits for Postgres and Redis to be healthy, runs the migrations and then starts), `postgres` (data in the named volume `pgdata`) and `redis`.
+
+- App: http://localhost:8080 (the API is reached through it at http://localhost:8080/api)
+- Admin page: http://localhost:8080/#/admin
+- Admin token: `dev-admin-token` by default. This is a demo value: set your own before sharing the app, for example `ADMIN_TOKEN=my-secret docker compose up --build`.
+- Sample data: the three sample events (including the sold-out one) are loaded on start because `SEED_ON_START` defaults to `true`. Set `SEED_ON_START=false` to start with no events.
+- Stop: `docker compose down`. Use `docker compose down -v` to also delete the database data.
+- Ports: change them with `WEB_PORT` (8080), `API_PORT` (3000), `POSTGRES_PORT` (5432) and `REDIS_PORT` (6379), for example `WEB_PORT=9000 docker compose up --build`. Everything, including the web port, is published on `127.0.0.1` only (set `WEB_BIND`, for example `WEB_BIND=0.0.0.0`, to reach it from other machines). The web build calls the API on the same origin, so no CORS setup is needed.
+
+Local demo only: the default admin token, the Postgres login `seats` / `seats` and the `127.0.0.1` binding are demo defaults. To reach the app from other machines, change `WEB_BIND` and set a real `ADMIN_TOKEN` first. The web container runs nginx as a non-root user and sends security headers (CSP, `X-Frame-Options`, `nosniff`).
+
+## Development setup (without the app containers)
+
+Requirements: Node 22 and Docker. `docker compose up -d postgres redis` starts only the database and Redis.
 
 ```bash
 docker compose up -d postgres redis
@@ -18,7 +37,7 @@ npm run dev
 - Web: http://localhost:5173
 - API: http://localhost:3000
 
-Variables in `.env`: `DATABASE_URL`, `TEST_DATABASE_URL`, `REDIS_URL`, `ADMIN_TOKEN`. The web app reads the optional `VITE_API_BASE` (default `http://localhost:3000`).
+Variables in `.env`: `DATABASE_URL`, `TEST_DATABASE_URL`, `REDIS_URL`, `ADMIN_TOKEN`, `WEB_ORIGIN` (CORS origin of the API), `SEED_ON_START`, and the host ports `WEB_PORT`, `API_PORT`, `POSTGRES_PORT`, `REDIS_PORT` used by `docker compose`. The web app reads the optional `VITE_API_BASE` (default `http://localhost:3000`).
 
 ## Tests
 
@@ -31,6 +50,8 @@ npm test --workspace web    # the web unit test
 The integration tests use `TEST_DATABASE_URL` (default `postgres://seats:seats@localhost:5432/seats_test`; create that database first) and the Redis from `REDIS_URL`. They never use the development database.
 
 ## Try the sold-out event
+
+The same steps work against the containers: use http://localhost:8080 for the page and for the API (`/api/...`) instead of ports 5173 and 3000.
 
 The seed creates three events (A15). The sold-out fan meeting has the fixed id `00000000-0000-4000-8000-000000000003` (capacity 5, 5 confirmed, 3 waitlisted). Open http://localhost:5173/#/events/00000000-0000-4000-8000-000000000003 in two browser tabs. The confirmed attendees have the emails `holder1@example.com` to `holder5@example.com`; the waitlisted ones are `waiting1@example.com` to `waiting3@example.com`. Get a confirmed attendee id from the API (the list returns ids, the page shows names only):
 
