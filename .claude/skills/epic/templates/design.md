@@ -5,8 +5,9 @@
 - Backend: Node.js + TypeScript, Express for HTTP. Layers: `src/domain`, `src/usecase`,
   `src/repository`, `src/presentation`. Dependencies point inward (see the `clean-architecture-check` hook).
 - Frontend: React + TypeScript under `web/`, calling the HTTP API only.
-- Data: Postgres through the `pg` driver. Schema changes are numbered SQL files in `db/migrations/`.
-- Cache: Redis for the event page summary only (see the `add-caching` skill).
+- Data: Postgres through the `pg` driver (source of truth). Schema changes are numbered SQL files in `db/migrations/`.
+- Redis: seat counter per ticket area (`INCR`), cached event reads (see the `add-caching` skill), and pub/sub for SSE.
+- Realtime: SSE from the API to React.
 
 ## Data model
 

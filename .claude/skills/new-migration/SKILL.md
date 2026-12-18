@@ -34,11 +34,11 @@ Applied migrations are never edited. A fix is a new migration.
 
 1. Every foreign key has an index on the referencing column (`event_id` above).
 2. Every column used in a list filter or ordering has an index that covers it. For the waitlist,
-   that is `(event_id, status, created_at, id)`.
+   that is `(area_id, status, created_at, id)`.
 3. Uniqueness that the brief depends on is a database constraint, not only an application check.
-   The duplicate-email rule is `UNIQUE (event_id, email)`.
+   The duplicate-email rule is `UNIQUE (event_id, email)` (partial: not cancelled).
 4. Use `uuid` primary keys generated in the domain. Use `timestamptz` for all times, stored in UTC.
-   Store capacity as `integer` with a `CHECK (capacity >= 0)`.
+   Store ticket-area capacity as `integer` with a `CHECK (capacity >= 0)`.
 5. Prefer additive changes. Renaming or dropping a column that the running code still reads needs
    two steps: add the new column and backfill, then remove the old one in a later migration.
 6. Large-table index builds would use `CREATE INDEX CONCURRENTLY` outside a transaction. The

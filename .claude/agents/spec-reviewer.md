@@ -22,8 +22,8 @@ and against itself, not against what would be nice to have.
    changed lines. Tasks in one wave do not share owned files. At most 8 tasks.
 5. **Layers and stack.** The design keeps the layers from the brief (domain, usecase, repository,
    presentation) with dependencies pointing inward. The stack matches the brief: Node.js +
-   TypeScript, React, Postgres via `pg`, Redis for caching. Flag any other database, framework, or
-   message broker.
+   TypeScript, React, Postgres via `pg`, Redis (seat counter, cache, pub/sub), SSE. Flag any other
+   database, framework, or message broker.
 6. **Concurrency.** Sign-up and cancel name the lock or constraint that prevents overselling and
    double promotion.
 7. **Assumptions and open questions.** Every default that changes behaviour is listed under

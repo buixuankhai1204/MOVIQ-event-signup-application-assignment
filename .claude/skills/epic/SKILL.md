@@ -18,7 +18,11 @@ epics, or generic best practice that the brief does not ask for.
 - Backend: Node.js + TypeScript, Express. Layers: `src/domain`, `src/usecase`, `src/repository`,
   `src/presentation`. Dependencies point inward.
 - Frontend: React + TypeScript in `web/`.
-- Database: Postgres through the `pg` driver. Redis for caching only.
+- Database: Postgres through the `pg` driver is the source of truth. Redis (`ioredis`) holds the
+  per-ticket-area seat counter (`INCR`/`DECR`, the fast admission gate), the cached event reads,
+  and pub/sub that fans out seat changes to SSE streams.
+- Realtime: Server-Sent Events (SSE) from the API to React. No WebSockets, no message broker.
+- Seats: no seat numbers. Capacity belongs to a ticket area (zone), not to a single seat.
 - Tests: unit tests and a few Postgres integration tests. No E2E tests (the brief leaves this to us;
   it is decided).
 - Changing one of these is a question for the user, never an assumption.

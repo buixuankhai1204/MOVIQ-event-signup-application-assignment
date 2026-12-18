@@ -12,8 +12,9 @@ description: Add a Redis cache-aside layer to the read-only event page data (eve
 - Do not cache the full attendee or waitlist lists with names and emails. They are personal data,
   they change on every sign-up, and they add little to a page that already reads well from
   Postgres. If they are cached at all, keep them out of Redis for now and say so in the README.
-- Never cache anything the write path uses to decide capacity. Sign-up and cancel read the seat
-  count from Postgres inside their transaction.
+- The cached summary is read-only and is never the capacity decision. The capacity decision is the
+  Redis seat counter (atomic `INCR`), and Postgres stays the source of truth that the counter is
+  rebuilt from. Do not mix the two: the summary key and the counter key are different keys.
 
 ## Pattern: cache-aside
 
