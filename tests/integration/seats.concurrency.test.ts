@@ -13,7 +13,7 @@ import {
 } from "../../src/repository/pg/index.js";
 import { RedisReadCache, RedisSeatCounter, RedisUpdatePublisher, RedisUpdateSubscriber } from "../../src/repository/redis/index.js";
 import { cancelSignUpUseCase } from "../../src/usecase/cancelSignUp.js";
-import { summaryCacheKey, type SeatUpdate } from "../../src/usecase/ports.js";
+import { summaryCacheKey, type SeatCounter, type SeatUpdate } from "../../src/usecase/ports.js";
 import { signUpUseCase } from "../../src/usecase/signUp.js";
 
 const dbUrl = process.env.TEST_DATABASE_URL ?? "postgres://seats:seats@localhost:5432/seats_test_T5";
@@ -25,8 +25,15 @@ let redis: Redis;
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
-function wire() {
-  const counter = new RedisSeatCounter(redis);
+function latch() {
+  let open: () => void = () => undefined;
+  const opened = new Promise<void>((resolve) => {
+    open = resolve;
+  });
+  return { opened, open: () => { open(); } };
+}
+
+function wire(counter: SeatCounter = new RedisSeatCounter(redis)) {
   const events = createEventRepository(pool);
   const attendees = createAttendeeRepository(pool);
   const deps = {
@@ -105,9 +112,30 @@ describe("seats under concurrency", () => {
     expect(results.filter((r) => r.status === "confirmed")).toHaveLength(5);
     expect(await truth(event.id)).toEqual({ confirmed: 5, waitlisted: 15, waitlistCount: 15, counter: 5 });
 
-    const confirmed = results.map((r, i) => ({ r, i })).filter(({ r }) => r.status === "confirmed").slice(0, 3);
-    const waiting = results.map((r, i) => ({ r, i })).filter(({ r }) => r.status === "waitlisted").slice(-2);
-    await Promise.all([...confirmed, ...waiting].map(({ r, i }) => cancel(event.id, r.attendeeId, email(i))));
+    const confirmed = results
+      .map((r, i) => ({ id: r.attendeeId, i, status: r.status }))
+      .filter((x) => x.status === "confirmed")
+      .slice(0, 3);
+    const waitingBefore = await createAttendeeRepository(pool).listPage(event.id, "waitlisted", 100);
+    const waiting = waitingBefore.items.slice(-2).map((a) => ({
+      id: a.id,
+      i: results.findIndex((x) => x.attendeeId === a.id),
+    }));
+    const cancelled = await Promise.all(
+      [...confirmed, ...waiting].map(({ id, i }) => cancel(event.id, id, email(i))),
+    );
+    const cancelledWaiting = new Set(waiting.map(({ id }) => id));
+    const expectedPromoted = waitingBefore.items
+      .filter((a) => !cancelledWaiting.has(a.id))
+      .slice(0, 3)
+      .map((a) => a.id);
+    expect(cancelled.map((c) => c.promoted).filter((id) => id !== null).sort()).toEqual(
+      [...expectedPromoted].sort(),
+    );
+    const nowConfirmed = await createAttendeeRepository(pool).listPage(event.id, "confirmed", 100);
+    expect(nowConfirmed.items.map((a) => a.id)).toEqual(
+      expect.arrayContaining(expectedPromoted),
+    );
 
     expect(await truth(event.id)).toEqual({ confirmed: 5, waitlisted: 10, waitlistCount: 10, counter: 5 });
     const queue = await createAttendeeRepository(pool).listPage(event.id, "waitlisted", 100);
@@ -150,6 +178,44 @@ describe("seats under concurrency", () => {
 
     expect(await late).toMatchObject({ status: "waitlisted", position: 1 });
     expect(await truth(event.id)).toEqual({ confirmed: 1, waitlisted: 1, waitlistCount: 1, counter: 1 });
+  });
+
+  it("a failed sign-up that took a seat hands it to the person who waitlisted meanwhile", async () => {
+    const real = new RedisSeatCounter(redis);
+    const gate = { armed: false, taken: latch(), proceed: latch() };
+    const counter: SeatCounter = {
+      tryTake: async (id, capacity) => {
+        const n = await real.tryTake(id, capacity);
+        if (gate.armed) {
+          gate.armed = false;
+          gate.taken.open();
+          await gate.proceed.opened;
+        }
+        return n;
+      },
+      release: (id) => real.release(id),
+      restore: (id) => real.restore(id),
+      drop: (id) => real.drop(id),
+      exists: (id) => real.exists(id),
+      initIfMissing: (id, v) => real.initIfMissing(id, v),
+    };
+    const { signUp, cancel } = wire(counter);
+    const event = await makeEvent(1);
+    const former = await signUp(event.id, { name: "D", email: email("d") });
+    await cancel(event.id, former.attendeeId, email("d"));
+
+    gate.armed = true;
+    const failing = signUp(event.id, { name: "D again", email: email("d") });
+    failing.catch(() => undefined);
+    await gate.taken.opened;
+    const waiter = await signUp(event.id, { name: "W", email: email("w") });
+    expect(waiter).toMatchObject({ status: "waitlisted", position: 1 });
+    gate.proceed.open();
+
+    await expect(failing).rejects.toBeInstanceOf(DuplicateEmailError);
+    const confirmed = await createAttendeeRepository(pool).listPage(event.id, "confirmed", 10);
+    expect(confirmed.items.map((a) => a.id)).toEqual([waiter.attendeeId]);
+    expect(await truth(event.id)).toEqual({ confirmed: 1, waitlisted: 0, waitlistCount: 0, counter: 1 });
   });
 
   it("a sign-up publishes the counts and clears the summary key", async () => {

@@ -56,9 +56,15 @@ function setup(rows: Attendee[], taken: number, waitlistCount: number) {
     },
   } as unknown as EventRepository;
   const uow: UnitOfWork = {
-    run: (fn, options) => {
+    run: async (fn, options) => {
       state.locks.push(options?.lockEventId);
-      return fn({ events, attendees });
+      const rows = state.rows.map((r) => ({ ...r }));
+      try {
+        return await fn({ events, attendees });
+      } catch (error) {
+        state.rows = rows;
+        throw error;
+      }
     },
   };
   const cancel = cancelSignUpUseCase({
@@ -74,6 +80,7 @@ function setup(rows: Attendee[], taken: number, waitlistCount: number) {
         return Promise.resolve();
       },
       restore: () => Promise.resolve(),
+      drop: () => Promise.resolve(),
       exists: () => (state.redisDown ? Promise.reject(new Error("redis down")) : Promise.resolve(true)),
       initIfMissing: () => Promise.resolve(true),
     },

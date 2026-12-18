@@ -2,7 +2,7 @@ import { NotFoundError } from "../domain/errors.js";
 import {
   afterCommit,
   buildUpdate,
-  ensureCounter,
+  reportError,
   viaRedis,
   type SeatDeps,
 } from "./signUp.js";
@@ -16,7 +16,6 @@ export function cancelSignUpUseCase(deps: SeatDeps) {
     const normalized = email.trim().toLowerCase();
     const found = await deps.attendees.findByIdAndEmail(eventId, attendeeId, normalized);
     if (!found || found.status === "cancelled") throw new NotFoundError("signup");
-    await ensureCounter(deps, eventId);
 
     const state = { released: false };
     try {
@@ -54,9 +53,9 @@ export function cancelSignUpUseCase(deps: SeatDeps) {
     } catch (error) {
       if (state.released) {
         try {
-          await deps.counter.restore(eventId);
-        } catch (restoreError) {
-          deps.onSideEffectError?.(restoreError);
+          await deps.counter.drop(eventId);
+        } catch (dropError) {
+          reportError(deps, dropError);
         }
       }
       throw error;

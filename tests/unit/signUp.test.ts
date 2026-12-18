@@ -44,6 +44,10 @@ class World {
       return Promise.resolve();
     },
     restore: () => Promise.resolve(),
+    drop: () => {
+      this.calls.push("drop");
+      return Promise.resolve();
+    },
     exists: () => (this.redisDown ? Promise.reject(new Error("redis down")) : Promise.resolve(true)),
     initIfMissing: () => Promise.resolve(true),
   };
@@ -58,6 +62,11 @@ class World {
         this.seq += 1;
         this.rows.push({ ...a, seq: this.seq });
         return Promise.resolve();
+      },
+      promoteEarliestWaitlisted: () => {
+        const next = this.rows.filter((r) => r.status === "waitlisted").sort((a, b) => a.seq - b.seq)[0];
+        if (next) next.status = "confirmed";
+        return Promise.resolve(next ?? null);
       },
       countConfirmed: () => Promise.resolve(this.rows.filter((r) => r.status === "confirmed").length),
       waitlistPosition: (_e: string, id: string) => {

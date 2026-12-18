@@ -41,15 +41,24 @@ export async function viaRedis<T>(call: () => Promise<T>): Promise<T> {
   }
 }
 
-export async function ensureCounter(deps: SeatDeps, eventId: string): Promise<void> {
-  if (await viaRedis(() => deps.counter.exists(eventId))) return;
-  await deps.uow.run(
-    async ({ attendees }) => {
-      const confirmed = await attendees.countConfirmed(eventId);
-      await viaRedis(() => deps.counter.initIfMissing(eventId, confirmed));
-    },
-    { lockEventId: eventId },
-  );
+export function reportError(deps: SeatDeps, error: unknown): void {
+  (deps.onSideEffectError ?? console.error)(error);
+}
+
+const MISSING = -2;
+
+export async function takeSeat(
+  deps: SeatDeps,
+  eventId: string,
+  capacity: number,
+  rebuild: () => Promise<void>,
+): Promise<number> {
+  const first = await viaRedis(() => deps.counter.tryTake(eventId, capacity));
+  if (first !== MISSING) return first;
+  await rebuild();
+  const second = await viaRedis(() => deps.counter.tryTake(eventId, capacity));
+  if (second === MISSING) throw new UnavailableError("Seat counter is unavailable");
+  return second;
 }
 
 export function buildUpdate(eventId: string, capacity: number, confirmed: number, waitlistLength: number): SeatUpdate {
@@ -60,21 +69,41 @@ export async function afterCommit(deps: SeatDeps, update: SeatUpdate): Promise<v
   try {
     await deps.cache.del(summaryCacheKey(update.eventId));
   } catch (error) {
-    deps.onSideEffectError?.(error);
+    reportError(deps, error);
   }
   try {
     await deps.publisher.publish(update);
   } catch (error) {
-    deps.onSideEffectError?.(error);
+    reportError(deps, error);
   }
 }
 
 export function signUpUseCase(deps: SignUpDeps) {
   const giveBack = async (eventId: string): Promise<void> => {
     try {
-      await deps.counter.release(eventId);
+      const update = await deps.uow.run(
+        async (tx) => {
+          const event = await tx.events.findById(eventId);
+          if (!event) throw new NotFoundError("event");
+          const next = await tx.attendees.promoteEarliestWaitlisted(eventId);
+          if (!next) {
+            await deps.counter.release(eventId);
+            return null;
+          }
+          await tx.events.adjustWaitlistCount(eventId, -1);
+          const confirmed = await tx.attendees.countConfirmed(eventId);
+          return buildUpdate(eventId, event.capacity, confirmed, event.waitlistCount - 1);
+        },
+        { lockEventId: eventId },
+      );
+      if (update) await afterCommit(deps, update);
     } catch (error) {
-      deps.onSideEffectError?.(error);
+      reportError(deps, error);
+      try {
+        await deps.counter.drop(eventId);
+      } catch (dropError) {
+        reportError(deps, dropError);
+      }
     }
   };
 
@@ -88,13 +117,20 @@ export function signUpUseCase(deps: SignUpDeps) {
     createdAt: deps.clock.now(),
   });
 
+  const rebuildLocked = (eventId: string) => () =>
+    deps.uow.run(({ attendees }) => rebuildIn(attendees, eventId), { lockEventId: eventId });
+
+  const rebuildIn = async (attendees: AttendeeRepository, eventId: string): Promise<void> => {
+    const confirmed = await attendees.countConfirmed(eventId);
+    await viaRedis(() => deps.counter.initIfMissing(eventId, confirmed));
+  };
+
   return async function signUp(eventId: string, input: { name: unknown; email: unknown }): Promise<SignUpResult> {
     const { name, email } = validateSignUp(input);
     const event = await deps.events.findById(eventId);
     if (!event) throw new NotFoundError("event");
-    await ensureCounter(deps, eventId);
 
-    const seat = await viaRedis(() => deps.counter.tryTake(eventId, event.capacity));
+    const seat = await takeSeat(deps, eventId, event.capacity, rebuildLocked(eventId));
     if (seat > 0) {
       const attendee = build(eventId, name, email, "confirmed");
       try {
@@ -110,7 +146,7 @@ export function signUpUseCase(deps: SignUpDeps) {
         ]);
         await afterCommit(deps, buildUpdate(eventId, event.capacity, confirmed, fresh?.waitlistCount ?? 0));
       } catch (error) {
-        deps.onSideEffectError?.(error);
+        reportError(deps, error);
       }
       return { attendeeId: attendee.id, status: "confirmed" };
     }
@@ -121,7 +157,7 @@ export function signUpUseCase(deps: SignUpDeps) {
         async (tx) => {
           const locked = await tx.events.findById(eventId);
           if (!locked) throw new NotFoundError("event");
-          const retry = await viaRedis(() => deps.counter.tryTake(eventId, locked.capacity));
+          const retry = await takeSeat(deps, eventId, locked.capacity, () => rebuildIn(tx.attendees, eventId));
           state.seatTaken = retry > 0;
           if (state.seatTaken) {
             const attendee = build(eventId, name, email, "confirmed");

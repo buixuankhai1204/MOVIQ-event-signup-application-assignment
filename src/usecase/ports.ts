@@ -64,12 +64,17 @@ export interface UnitOfWork {
 }
 
 export interface SeatCounter {
-  /** Atomically takes a seat while taken < capacity. Returns the new value or -1 when full. */
+  /**
+   * Atomically takes a seat while taken < capacity. Returns the new value, -1 when full (counter
+   * unchanged) or -2 when the counter key does not exist (rebuild it from Postgres, then retry).
+   */
   tryTake(eventId: string, capacity: number): Promise<number>;
-  /** DECR, used to give a seat back. */
+  /** DECR, used to give a seat back. A no-op when the key is missing or already 0. */
   release(eventId: string): Promise<void>;
-  /** INCR, used to undo a release when the commit fails. */
+  /** INCR. */
   restore(eventId: string): Promise<void>;
+  /** DEL the counter key so the next take rebuilds it from Postgres. */
+  drop(eventId: string): Promise<void>;
   exists(eventId: string): Promise<boolean>;
   /** SET key value NX. Returns true when the key was created. */
   initIfMissing(eventId: string, value: number): Promise<boolean>;
