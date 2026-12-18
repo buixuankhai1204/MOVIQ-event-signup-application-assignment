@@ -17,7 +17,9 @@ This starts four containers: `web` (nginx serving the React app and proxying `/a
 - Admin token: `dev-admin-token` by default. This is a demo value: set your own before sharing the app, for example `ADMIN_TOKEN=my-secret docker compose up --build`.
 - Sample data: the three sample events (including the sold-out one) are loaded on start because `SEED_ON_START` defaults to `true`. Set `SEED_ON_START=false` to start with no events.
 - Stop: `docker compose down`. Use `docker compose down -v` to also delete the database data.
-- Ports: change them with `WEB_PORT` (8080), `API_PORT` (3000), `POSTGRES_PORT` (5432) and `REDIS_PORT` (6379), for example `WEB_PORT=9000 docker compose up --build`. Postgres, Redis and the API are published on `127.0.0.1` only. The web build calls the API on the same origin, so no CORS setup is needed.
+- Ports: change them with `WEB_PORT` (8080), `API_PORT` (3000), `POSTGRES_PORT` (5432) and `REDIS_PORT` (6379), for example `WEB_PORT=9000 docker compose up --build`. Everything, including the web port, is published on `127.0.0.1` only (set `WEB_BIND`, for example `WEB_BIND=0.0.0.0`, to reach it from other machines). The web build calls the API on the same origin, so no CORS setup is needed.
+
+Local demo only: the default admin token, the Postgres login `seats` / `seats` and the `127.0.0.1` binding are demo defaults. To reach the app from other machines, change `WEB_BIND` and set a real `ADMIN_TOKEN` first. The web container runs nginx as a non-root user and sends security headers (CSP, `X-Frame-Options`, `nosniff`).
 
 ## Development setup (without the app containers)
 
@@ -48,6 +50,8 @@ npm test --workspace web    # the web unit test
 The integration tests use `TEST_DATABASE_URL` (default `postgres://seats:seats@localhost:5432/seats_test`; create that database first) and the Redis from `REDIS_URL`. They never use the development database.
 
 ## Try the sold-out event
+
+The same steps work against the containers: use http://localhost:8080 for the page and for the API (`/api/...`) instead of ports 5173 and 3000.
 
 The seed creates three events (A15). The sold-out fan meeting has the fixed id `00000000-0000-4000-8000-000000000003` (capacity 5, 5 confirmed, 3 waitlisted). Open http://localhost:5173/#/events/00000000-0000-4000-8000-000000000003 in two browser tabs. The confirmed attendees have the emails `holder1@example.com` to `holder5@example.com`; the waitlisted ones are `waiting1@example.com` to `waiting3@example.com`. Get a confirmed attendee id from the API (the list returns ids, the page shows names only):
 
