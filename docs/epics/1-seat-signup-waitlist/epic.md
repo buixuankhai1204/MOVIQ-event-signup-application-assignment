@@ -123,7 +123,7 @@ Q5 waitlist in Postgres; Q6 date-range filter included.
   past date is rejected on creation.
 - A13: **Counter reconciliation is not built** (the user said so). If Redis loses its data while a
   sign-up is between its `INCR` and its commit, the rebuilt counter can briefly undercount by the
-  number of in-flight sign-ups. The rebuild runs under the event row lock to keep this window small.
+  number of in-flight sign-ups. The rebuild runs under the event row lock to keep this window small. The same small window exists after any counter key deletion (a failed COMMIT, give-back or cancel), when fast-path sign-ups between their take and their COMMIT are not yet counted by the rebuild. Also, a cancel that fails after its release can leave the counter one seat low until the key is dropped and rebuilt a moment later. These faults are rare database errors, not normal traffic, and a rebuild also promotes waitlisted people if a seat is free.
 - A14: **Small defaults.** Email matching is case-insensitive and trimmed. Attendee pages hold 50
   items (maximum `limit` 100); the search page defaults to 20 (maximum 50). The waitlist has no upper
   limit. Names are 1 to 100 characters, titles 1 to 150.

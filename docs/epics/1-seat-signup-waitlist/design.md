@@ -97,7 +97,7 @@ sequenceDiagram
   C-->>U: n (the seat was taken, n <= capacity) or -2 (key missing, D7 rebuild then retry)
   Note over U,C: Redis unreachable, 503 and nothing written. If the give-back itself fails, DEL the counter key so the next request rebuilds it from Postgres.
   U->>R: BEGIN, insert attendee confirmed, COMMIT
-  alt insert or COMMIT fails (duplicate email or error)
+  alt insert fails before COMMIT (duplicate email or error)
     U->>R: BEGIN, SELECT event FOR UPDATE (give the seat back under the lock)
     alt waitlist not empty
       U->>R: promote earliest waitlisted, waitlist_count - 1 (counter unchanged)
@@ -107,6 +107,10 @@ sequenceDiagram
     U->>R: COMMIT
     U-->>P: 409 or error
     P-->>A: 409 or 500
+  else error thrown at COMMIT (outcome unknown, the row may exist)
+    U->>C: DEL seats:{eventId}:taken (no give-back, the next request rebuilds it from Postgres)
+    U-->>P: error
+    P-->>A: 500
   else committed
     U->>C: DEL evt:{eventId}:summary, PUBLISH evt:{eventId}:updates
     U-->>P: confirmed
@@ -228,7 +232,7 @@ sequenceDiagram
   participant R as Repository (pg)
   U->>C: take script returned -2 (key missing)
   alt key still missing
-    U->>R: BEGIN, SELECT event FOR UPDATE, count confirmed
+    U->>R: BEGIN, SELECT event FOR UPDATE, promote earliest waitlisted while confirmed < capacity and the waitlist is not empty, count confirmed
     U->>C: SET counter = count NX
     U->>R: COMMIT
   end
@@ -243,7 +247,7 @@ sequenceDiagram
 - Create event without the admin token: 401, nothing written.
 - Redis down: reads served from Postgres, sign-up and cancel return 503 (R21).
 - Redis restarted empty: the counter is rebuilt from Postgres before use (D7, residual risk A13).
-- Postgres insert or COMMIT fails after the seat was taken: `DECR` compensates (D2, R15).
+- Postgres insert fails before COMMIT after the seat was taken: the seat is given back under the lock (D2, R15). An error at COMMIT has an unknown outcome, so the counter key is deleted and rebuilt, never decremented.
 - Process crashes between taking the seat and the compensating `DECR`: the counter overstates by
   one until the key is rebuilt. The integration test asserts counter == confirmed count after a
   failure run.
