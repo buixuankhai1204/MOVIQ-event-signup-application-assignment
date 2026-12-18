@@ -52,10 +52,13 @@ export function cancelSignUpUseCase(deps: SeatDeps) {
       return { promoted };
     } catch (error) {
       if (state.released) {
-        try {
-          await deps.counter.drop(eventId);
-        } catch (dropError) {
-          reportError(deps, dropError);
+        for (let attempt = 0; attempt < 2; attempt++) {
+          try {
+            await deps.counter.drop(eventId);
+            break;
+          } catch (dropError) {
+            reportError(deps, dropError);
+          }
         }
       }
       throw error;

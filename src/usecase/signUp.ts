@@ -10,6 +10,7 @@ import {
   type ReadCache,
   type SeatCounter,
   type SeatUpdate,
+  type TxContext,
   type UnitOfWork,
   type UpdatePublisher,
 } from "./ports.js";
@@ -59,6 +60,19 @@ export async function takeSeat(
   const second = await viaRedis(() => deps.counter.tryTake(eventId, capacity));
   if (second === MISSING) throw new UnavailableError("Seat counter is unavailable");
   return second;
+}
+
+export async function rebuildCounter(deps: SeatDeps, tx: TxContext, eventId: string): Promise<void> {
+  const event = await tx.events.findById(eventId);
+  if (!event) throw new NotFoundError("event");
+  let confirmed = await tx.attendees.countConfirmed(eventId);
+  while (confirmed < event.capacity) {
+    const next = await tx.attendees.promoteEarliestWaitlisted(eventId);
+    if (!next) break;
+    await tx.events.adjustWaitlistCount(eventId, -1);
+    confirmed += 1;
+  }
+  await viaRedis(() => deps.counter.initIfMissing(eventId, confirmed));
 }
 
 export function buildUpdate(eventId: string, capacity: number, confirmed: number, waitlistLength: number): SeatUpdate {
@@ -118,11 +132,14 @@ export function signUpUseCase(deps: SignUpDeps) {
   });
 
   const rebuildLocked = (eventId: string) => () =>
-    deps.uow.run(({ attendees }) => rebuildIn(attendees, eventId), { lockEventId: eventId });
+    deps.uow.run((tx) => rebuildCounter(deps, tx, eventId), { lockEventId: eventId });
 
-  const rebuildIn = async (attendees: AttendeeRepository, eventId: string): Promise<void> => {
-    const confirmed = await attendees.countConfirmed(eventId);
-    await viaRedis(() => deps.counter.initIfMissing(eventId, confirmed));
+  const dropCounter = async (eventId: string): Promise<void> => {
+    try {
+      await deps.counter.drop(eventId);
+    } catch (error) {
+      reportError(deps, error);
+    }
   };
 
   return async function signUp(eventId: string, input: { name: unknown; email: unknown }): Promise<SignUpResult> {
@@ -133,10 +150,15 @@ export function signUpUseCase(deps: SignUpDeps) {
     const seat = await takeSeat(deps, eventId, event.capacity, rebuildLocked(eventId));
     if (seat > 0) {
       const attendee = build(eventId, name, email, "confirmed");
+      const written = { inserted: false };
       try {
-        await deps.uow.run(({ attendees }) => attendees.insert(attendee));
+        await deps.uow.run(async ({ attendees }) => {
+          await attendees.insert(attendee);
+          written.inserted = true;
+        });
       } catch (error) {
-        await giveBack(eventId);
+        if (written.inserted) await dropCounter(eventId);
+        else await giveBack(eventId);
         throw error;
       }
       try {
@@ -151,17 +173,19 @@ export function signUpUseCase(deps: SignUpDeps) {
       return { attendeeId: attendee.id, status: "confirmed" };
     }
 
-    const state = { seatTaken: false };
+    const state = { seatTaken: false, inserted: false };
     try {
       const { result, update } = await deps.uow.run(
         async (tx) => {
-          const locked = await tx.events.findById(eventId);
-          if (!locked) throw new NotFoundError("event");
-          const retry = await takeSeat(deps, eventId, locked.capacity, () => rebuildIn(tx.attendees, eventId));
+          const first = await tx.events.findById(eventId);
+          if (!first) throw new NotFoundError("event");
+          const retry = await takeSeat(deps, eventId, first.capacity, () => rebuildCounter(deps, tx, eventId));
           state.seatTaken = retry > 0;
+          const locked = (await tx.events.findById(eventId)) ?? first;
           if (state.seatTaken) {
             const attendee = build(eventId, name, email, "confirmed");
             await tx.attendees.insert(attendee);
+            state.inserted = true;
             const confirmed = await tx.attendees.countConfirmed(eventId);
             return {
               result: { attendeeId: attendee.id, status: "confirmed" } as SignUpResult,
@@ -170,6 +194,7 @@ export function signUpUseCase(deps: SignUpDeps) {
           }
           const attendee = build(eventId, name, email, "waitlisted");
           await tx.attendees.insert(attendee);
+          state.inserted = true;
           await tx.events.adjustWaitlistCount(eventId, 1);
           const position = await tx.attendees.waitlistPosition(eventId, attendee.id);
           const confirmed = await tx.attendees.countConfirmed(eventId);
@@ -183,7 +208,8 @@ export function signUpUseCase(deps: SignUpDeps) {
       await afterCommit(deps, update);
       return result;
     } catch (error) {
-      if (state.seatTaken) await giveBack(eventId);
+      if (state.inserted) await dropCounter(eventId);
+      else if (state.seatTaken) await giveBack(eventId);
       throw error;
     }
   };

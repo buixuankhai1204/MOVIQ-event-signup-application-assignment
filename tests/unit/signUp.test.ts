@@ -26,6 +26,7 @@ class World {
   seq = 0;
   redisDown = false;
   failInsertWith: Error | null = null;
+  failAtCommit = false;
   calls: string[] = [];
   locks: (string | undefined)[] = [];
   published: SeatUpdate[] = [];
@@ -90,7 +91,9 @@ class World {
       const rows = this.rows.map((r) => ({ ...r }));
       const waitlistCount = this.event.waitlistCount;
       try {
-        return await fn(this.repos());
+        const out = await fn(this.repos());
+        if (this.failAtCommit) throw new Error("commit connection lost");
+        return out;
       } catch (error) {
         this.rows = rows;
         this.event.waitlistCount = waitlistCount;
@@ -162,6 +165,20 @@ describe("signUp", () => {
 
     expect(world.taken).toBe(0);
     expect(world.rows).toHaveLength(1);
+  });
+
+  it("drops the counter key and neither promotes nor decrements when COMMIT throws after the write", async () => {
+    const world = new World();
+    world.rows.push({ id: "w", eventId: "e1", name: "W", email: "w@x.io", status: "waitlisted", seq: 1, createdAt: new Date() });
+    world.seq = 1;
+    world.event.waitlistCount = 1;
+    world.failAtCommit = true;
+
+    await expect(world.useCase()("e1", who("a"))).rejects.toThrow("commit connection lost");
+
+    expect(world.calls).toEqual(["drop"]);
+    expect(world.rows.find((r) => r.id === "w")?.status).toBe("waitlisted");
+    expect(world.event.waitlistCount).toBe(1);
   });
 
   it("fails with unavailable and writes nothing when Redis is down", async () => {
