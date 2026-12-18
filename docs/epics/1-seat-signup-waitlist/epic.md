@@ -1,7 +1,7 @@
 ---
 id: 1-seat-signup-waitlist
 title: Seats — event signup with waitlist
-status: running
+status: integrating
 merge_policy: human
 approved_by: buixuankhai1204
 approved_at: 2026-12-18T04:09:58Z
