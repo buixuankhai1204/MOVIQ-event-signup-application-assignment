@@ -111,7 +111,7 @@ export function createApp(deps: AppDeps): express.Express {
     "/api/events",
     route(async (req, res) => {
       if (!tokenMatches(deps.adminToken, req.get("X-Admin-Token"))) {
-        res.status(401).json({ error: "unauthorized", requestId: res.locals.requestId });
+        res.status(401).json({ error: "unauthorized", requestId: res.locals.requestId as string });
         return;
       }
       const body = bodyObject(req);
@@ -172,18 +172,20 @@ export function createApp(deps: AppDeps): express.Express {
     "/api/events/:id/stream",
     route(async (req, res) => {
       const id = eventId(req);
-      let closed = false;
-      let heartbeat: NodeJS.Timeout | undefined;
-      let unsubscribe: (() => Promise<void>) | undefined;
+      const state: {
+        closed: boolean;
+        heartbeat?: NodeJS.Timeout;
+        unsubscribe?: () => Promise<void>;
+      } = { closed: false };
       const cleanup = () => {
-        closed = true;
-        if (heartbeat) clearInterval(heartbeat);
-        if (unsubscribe) void unsubscribe().catch(() => undefined);
+        state.closed = true;
+        if (state.heartbeat) clearInterval(state.heartbeat);
+        if (state.unsubscribe) void state.unsubscribe().catch(() => undefined);
       };
       res.on("close", cleanup);
 
       const stop = await deps.streamUpdates(id, (update) => {
-        if (closed) return;
+        if (state.closed) return;
         res.write(`event: seats\ndata: ${JSON.stringify({
           eventId: update.eventId,
           confirmed: update.confirmed,
@@ -191,8 +193,8 @@ export function createApp(deps: AppDeps): express.Express {
           waitlistLength: update.waitlistLength,
         })}\n\n`);
       });
-      unsubscribe = stop;
-      if (closed) {
+      state.unsubscribe = stop;
+      if (state.closed) {
         cleanup();
         return;
       }
@@ -204,18 +206,20 @@ export function createApp(deps: AppDeps): express.Express {
       });
       res.flushHeaders();
       res.write(": connected\n\n");
-      heartbeat = setInterval(() => {
+      state.heartbeat = setInterval(() => {
         res.write(": heartbeat\n\n");
       }, heartbeatMs);
     }),
   );
 
   app.use((_req, res) => {
-    res.status(404).json({ error: "not found", requestId: res.locals.requestId });
+    res.status(404).json({ error: "not found", requestId: res.locals.requestId as string });
   });
 
+  // Express identifies error handlers by their four-argument signature
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
   app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
-    const requestId = String(res.locals.requestId);
+    const requestId = res.locals.requestId as string;
     let status = 500;
     let body: Record<string, unknown> = { error: "internal error" };
     if (err instanceof ValidationError) {
@@ -231,7 +235,7 @@ export function createApp(deps: AppDeps): express.Express {
       status = 503;
       body = { error: "service temporarily unavailable" };
     } else if (typeof err === "object" && err !== null && "type" in err) {
-      const type = (err as { type: unknown }).type;
+      const type = (err).type;
       if (type === "entity.too.large") {
         status = 413;
         body = { error: "payload too large" };
