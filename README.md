@@ -5,6 +5,7 @@ Seats is a small web app for entertainment events such as fan meetings and small
 ## What is in this README
 
 - [How to set up and run the app](#run-the-whole-app-with-one-command): one command with Docker, plus the development setup.
+- [System design](docs/architecture.md): context, containers, layers, data model, the core flows, the consistency model, failure modes and the scaling path, as diagrams.
 - [The assumptions I made](#assumptions)
 - [Key decisions and trade-offs, and why](#key-decisions-and-trade-offs): including why Redis sits in front of the database and what that costs.
 - [What is not done, and what I would do next](#not-done-and-next-steps)
@@ -120,4 +121,5 @@ i try to verify the unit tests and integration tests and make sure i have some m
 ## More
 
 - Part 1 answers: [part1.md](part1.md)
+- System design with diagrams: [docs/architecture.md](docs/architecture.md)
 - The AI workflow used to build this: [.claude/README.md](.claude/README.md)
