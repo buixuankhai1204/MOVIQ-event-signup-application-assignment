@@ -2,8 +2,35 @@
 
 Seats is a small web app for entertainment events such as fan meetings and small concerts. An admin creates an event with one total capacity. Visitors search events, open an event page and sign up with a name and an email. The first sign-ups are confirmed. After the event is full, people join a waitlist. When a confirmed attendee cancels, the first person on the waitlist takes the seat in the same operation. The event page updates live. There is no payment, no seat choice and no area choice.
 
+## Architecture at a glance
+
+```mermaid
+flowchart LR
+  browser["Browser"]
+  subgraph compose["Docker Compose network"]
+    web["web<br/>nginx, unprivileged<br/>static React app and /api proxy"]
+    api["api<br/>Node 22, Express, non-root<br/>migrations then server"]
+    pg[("postgres 16<br/>source of truth")]
+    redis[("redis 7<br/>seat counter, cache, pub/sub")]
+  end
+  browser -- "HTTP and SSE :8080" --> web
+  web -- "proxy /api to :3000<br/>SSE route unbuffered" --> api
+  api -- "SQL" --> pg
+  api -- "commands and SUBSCRIBE" --> redis
+```
+
+How a seat is decided:
+
+1. **Sign-up.** One atomic Redis script takes a seat only while the counter is below the capacity, so the check never locks the database and overflow requests cannot inflate the counter. A seat means the attendee row is inserted as confirmed. A full event (-1) goes to a slow path that locks the event row in Postgres, tries once more, and otherwise adds the person to the waitlist with their position.
+2. **Cancel.** Under the same event row lock, the first waitlisted person takes the freed seat in the same transaction, so a seat never sits free next to a waiting person. With an empty waitlist the seat is released in Redis.
+3. **Live updates.** After each commit the API deletes the cached summary and publishes counts through Redis pub/sub. Every API instance streams them to its viewers over SSE, with counts only and no personal data.
+4. **If Redis is down,** reads fall back to Postgres and sign-ups fail closed with a 503, so seats are never oversold.
+
+Postgres stays the source of truth: a unique index on the email per event stops duplicates whatever Redis says, and the counter is rebuilt from the confirmed rows whenever it is missing. The layers (presentation, use cases, domain, adapters), the data model, the sequence diagrams for every flow, the consistency model, the failure modes and the scaling path are in [docs/architecture.md](docs/architecture.md).
+
 ## What is in this README
 
+- [Architecture at a glance](#architecture-at-a-glance): the four containers and how a seat is decided.
 - [How to set up and run the app](#run-the-whole-app-with-one-command): one command with Docker, plus the development setup.
 - [System design](docs/architecture.md): context, containers, layers, data model, the core flows, the consistency model, failure modes and the scaling path, as diagrams.
 - [The assumptions I made](#assumptions)
