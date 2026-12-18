@@ -1,28 +1,11 @@
-import { randomUUID } from "node:crypto";
+import http from "node:http";
+import type { AddressInfo } from "node:net";
 import { Redis } from "ioredis";
 import type pg from "pg";
 import request from "supertest";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { createApp } from "../../src/presentation/app.js";
-import {
-  createAttendeeRepository,
-  createEventRepository,
-  createPool,
-  createUnitOfWork,
-  runMigrations,
-} from "../../src/repository/pg/index.js";
-import {
-  RedisReadCache,
-  RedisSeatCounter,
-  RedisUpdatePublisher,
-  RedisUpdateSubscriber,
-} from "../../src/repository/redis/index.js";
-import { cancelSignUpUseCase } from "../../src/usecase/cancelSignUp.js";
-import { createEventUseCase } from "../../src/usecase/createEvent.js";
-import { getEventUseCase, listAttendeesUseCase } from "../../src/usecase/getEvent.js";
-import { searchEventsUseCase } from "../../src/usecase/searchEvents.js";
-import { signUpUseCase } from "../../src/usecase/signUp.js";
-import { streamUpdatesUseCase } from "../../src/usecase/streamUpdates.js";
+import { createPool, runMigrations } from "../../src/repository/pg/index.js";
+import { buildDeps } from "../../src/index.js";
 
 const dbUrl = process.env.TEST_DATABASE_URL ?? "postgres://seats:seats@localhost:5432/seats_test_T6";
 if (!/test/i.test(new URL(dbUrl).pathname)) throw new Error("TEST_DATABASE_URL must point at a test database");
@@ -32,28 +15,52 @@ const TOKEN = "test-admin-token";
 let pool: pg.Pool;
 let redis: Redis;
 
-function buildApp(client: Redis) {
-  const events = createEventRepository(pool);
-  const attendees = createAttendeeRepository(pool);
-  const uow = createUnitOfWork(pool);
-  const counter = new RedisSeatCounter(client);
-  const cache = new RedisReadCache(client);
-  const publisher = new RedisUpdatePublisher(client);
-  const clock = { now: () => new Date() };
-  const ids = { next: () => randomUUID() };
-  const seat = { uow, counter, events, attendees, cache, publisher, onSideEffectError: () => undefined };
-  return createApp({
-    adminToken: TOKEN,
-    corsOrigin: "http://localhost:5173",
+const closers: (() => Promise<void>)[] = [];
+
+function buildApp(url: string = redisUrl) {
+  const { app, close } = buildDeps({
+    DATABASE_URL: dbUrl,
+    REDIS_URL: url,
+    ADMIN_TOKEN: TOKEN,
     log: () => undefined,
-    createEvent: createEventUseCase({ uow, counter, clock, ids }),
-    searchEvents: searchEventsUseCase({ events, cache, clock }),
-    getEvent: getEventUseCase({ events, attendees, cache }),
-    listAttendees: listAttendeesUseCase({ events, attendees }),
-    signUp: signUpUseCase({ ...seat, clock, ids }),
-    cancelSignUp: cancelSignUpUseCase(seat),
-    streamUpdates: streamUpdatesUseCase({ events, subscriber: new RedisUpdateSubscriber(client) }),
   });
+  closers.push(close);
+  return app;
+}
+
+function waitForSeatsEvent(port: number, eventId: string): Promise<{ ready: Promise<void>; seats: Promise<string>; close: () => void }> {
+  return new Promise((resolveOuter, rejectOuter) => {
+    let markReady: () => void = () => undefined;
+    let gotSeats: (data: string) => void = () => undefined;
+    const ready = new Promise<void>((r) => { markReady = r; });
+    const seats = new Promise<string>((r) => { gotSeats = r; });
+    const req = http.get({ port, path: `/api/events/${eventId}/stream` }, (res) => {
+      let buffer = "";
+      res.setEncoding("utf8");
+      res.on("data", (chunk: string) => {
+        buffer += chunk;
+        if (buffer.includes(": connected")) markReady();
+        const match = /event: seats\ndata: (.*)\n\n/.exec(buffer);
+        if (match?.[1]) gotSeats(match[1]);
+      });
+      resolveOuter({ ready, seats, close: () => { req.destroy(); } });
+    });
+    req.on("error", (err) => { rejectOuter(err); });
+  });
+}
+
+const within = <T>(promise: Promise<T>, ms: number): Promise<T> =>
+  Promise.race([
+    promise,
+    new Promise<never>((_, reject) => setTimeout(() => { reject(new Error("timed out")); }, ms)),
+  ]);
+
+async function subscribed(eventId: string): Promise<void> {
+  for (;;) {
+    const reply = (await redis.pubsub("NUMSUB", `evt:{${eventId}}:updates`)) as [string, number];
+    if (reply[1] > 0) return;
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
 }
 
 async function createEvent(app: ReturnType<typeof buildApp>, capacity: number): Promise<string> {
@@ -85,6 +92,7 @@ beforeEach(async () => {
 });
 
 afterAll(async () => {
+  await Promise.all(closers.splice(0).map((close) => close()));
   await redis.flushdb();
   redis.disconnect();
   await pool.end();
@@ -92,7 +100,7 @@ afterAll(async () => {
 
 describe("HTTP API", () => {
   it("rejects event creation without the admin token and writes nothing (R22)", async () => {
-    const app = buildApp(redis);
+    const app = buildApp();
     const body = { title: "Concert", starts_at: new Date(Date.now() + 86_400_000).toISOString(), capacity: 5 };
 
     const missing = await request(app).post("/api/events").send(body);
@@ -105,9 +113,20 @@ describe("HTTP API", () => {
   });
 
   it("answers 404 to a cancel with the wrong email, then cancels with the right one (R20)", async () => {
-    const app = buildApp(redis);
+    const app = buildApp();
     const eventId = await createEvent(app, 2);
+    const server = app.listen(0);
+    const port = (server.address() as AddressInfo).port;
+    const stream = await waitForSeatsEvent(port, eventId);
+    await within(stream.ready, 5000);
+    await within(subscribed(eventId), 5000);
     const signed = await signUp(app, eventId, 1);
+    const data = await within(stream.seats, 5000);
+    stream.close();
+    server.closeAllConnections();
+    server.close();
+    expect(JSON.parse(data)).toEqual({ eventId, confirmed: 1, seatsLeft: 1, waitlistLength: 0 });
+    expect(data).not.toMatch(/Person|@x\.io/);
     expect(signed.status).toBe(201);
     const { attendeeId } = signed.body as { attendeeId: string };
 
@@ -124,7 +143,7 @@ describe("HTTP API", () => {
   });
 
   it("shows seats left, 3 attendees and the waitlist in order on the event page (R3)", async () => {
-    const app = buildApp(redis);
+    const app = buildApp();
     const eventId = await createEvent(app, 3);
     for (let n = 1; n <= 5; n += 1) expect((await signUp(app, eventId, n)).status).toBe(201);
 
@@ -147,24 +166,15 @@ describe("HTTP API", () => {
   });
 
   it("still returns 200 on GET /api/events/:id with Redis unreachable (R13)", async () => {
-    const eventId = await createEvent(buildApp(redis), 3);
-    const dead = new Redis("redis://127.0.0.1:1/0", {
-      lazyConnect: true,
-      maxRetriesPerRequest: 0,
-      enableOfflineQueue: false,
-      retryStrategy: () => null,
-    });
-    dead.on("error", () => undefined);
-
-    const res = await request(buildApp(dead)).get(`/api/events/${eventId}`);
+    const eventId = await createEvent(buildApp(), 3);
+    const res = await request(buildApp("redis://127.0.0.1:1/0")).get(`/api/events/${eventId}`);
 
     expect(res.status).toBe(200);
     expect((res.body as { event: { id: string } }).event.id).toBe(eventId);
-    dead.disconnect();
   });
 
   it("serves 200 sequential cache-hit reads with p95 below 300 ms (R16)", async () => {
-    const app = buildApp(redis);
+    const app = buildApp();
     const eventId = await createEvent(app, 10);
     for (let n = 1; n <= 12; n += 1) await signUp(app, eventId, n);
     expect((await request(app).get(`/api/events/${eventId}`)).status).toBe(200);
