@@ -1,11 +1,11 @@
 ---
 id: 1-seat-signup-waitlist
 title: Seats — event signup with waitlist
-status: in-review
+status: running
 merge_policy: human
-approved_by:
-approved_at:
-approved_spec_sha:
+approved_by: buixuankhai1204
+approved_at: 2026-12-18T04:09:58Z
+approved_spec_sha: f7c9ae05e85860c6470cf37b03d6b617bf374ff5
 ---
 
 # Seats — event signup with waitlist
