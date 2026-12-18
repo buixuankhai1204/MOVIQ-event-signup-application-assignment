@@ -1,7 +1,7 @@
 ---
 id: 1-seat-signup-waitlist
 title: Seats — event signup with waitlist
-status: draft
+status: in-review
 merge_policy: human
 approved_by:
 approved_at:
