@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import "./pages/EventList.css";
+import { Header } from "./components/Header";
 import { AdminCreateEvent } from "./pages/AdminCreateEvent";
 import { EventList } from "./pages/EventList";
 import { EventPage } from "./pages/EventPage";
@@ -39,18 +39,20 @@ export function App() {
 
   return (
     <>
-      <header className="app-header">
-        <strong>Seats</strong>
-        <nav>
-          <a href="#/">Events</a>
-          <a href="#/admin">Admin</a>
-        </nav>
-      </header>
-      <main>
+      <Header route={route} />
+      <main className="mx-auto w-full max-w-6xl px-4 py-8 sm:px-6 sm:py-10 lg:px-8">
         {route.name === "list" && <EventList />}
         {route.name === "admin" && <AdminCreateEvent />}
         {route.name === "event" && <EventPage key={route.id} id={route.id} />}
-        {route.name === "notFound" && <p>Event or page not found.</p>}
+        {route.name === "notFound" && (
+          <div className="mx-auto max-w-md rounded-2xl bg-white p-8 text-center shadow-sm ring-1 ring-slate-200">
+            <h1 className="text-xl font-semibold text-slate-900">Page not found</h1>
+            <p className="mt-2 text-sm text-slate-600">Event or page not found.</p>
+            <a href="#/" className="mt-4 inline-block text-sm font-semibold text-indigo-700 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600">
+              Back to events
+            </a>
+          </div>
+        )}
       </main>
     </>
   );

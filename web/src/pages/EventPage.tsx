@@ -7,12 +7,46 @@ import {
   fetchSummary,
   postCancel,
   postSignUp,
-  type AttendeeItem,
   type AttendeePage,
   type EventSummaryView,
   type SignUpResult,
 } from "./EventPageApi";
+import { Badge } from "../components/Badge";
+import { Banner } from "../components/Banner";
+import { Button } from "../components/Button";
+import { Card } from "../components/Card";
+import { Field, INPUT_CLASS } from "../components/Field";
+import { ArrowLeftIcon, CalendarIcon, UsersIcon } from "../components/icons";
+import { ProgressBar } from "../components/ProgressBar";
+import { Skeleton } from "../components/Skeleton";
+import { AttendeeList } from "./AttendeeList";
 import { SignUpResultMessage } from "./EventPageParts";
+
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+interface FormErrors {
+  name?: string;
+  email?: string;
+}
+
+function validateForm(name: string, email: string): FormErrors {
+  const errors: FormErrors = {};
+  if (name.trim().length === 0) errors.name = "Enter your name.";
+  if (!EMAIL_PATTERN.test(email.trim())) errors.email = "Enter a valid email address.";
+  return errors;
+}
+
+const BACK_LINK_CLASS =
+  "inline-flex min-h-10 items-center gap-1.5 rounded-lg text-sm font-medium text-indigo-700 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600";
+
+function BackLink() {
+  return (
+    <a href="#/" className={BACK_LINK_CLASS}>
+      <ArrowLeftIcon className="h-4 w-4" />
+      All events
+    </a>
+  );
+}
 
 type Status = "confirmed" | "waitlisted";
 
@@ -30,41 +64,6 @@ function signUpError(error: unknown): string {
   return messageOf(error);
 }
 
-function AttendeeList({
-  title,
-  items,
-  nextCursor,
-  showPosition,
-  onMore,
-}: {
-  title: string;
-  items: AttendeeItem[];
-  nextCursor: string | null;
-  showPosition: boolean;
-  onMore: () => void;
-}) {
-  return (
-    <section>
-      <h2>{title}</h2>
-      {items.length === 0 ? (
-        <p className="meta">Nobody yet.</p>
-      ) : (
-        <ol className="event-list">
-          {items.map((item) => (
-            <li key={item.id}>
-              {showPosition && item.position !== undefined ? `${String(item.position)}. ` : ""}
-              {item.name}
-            </li>
-          ))}
-        </ol>
-      )}
-      {nextCursor !== null && (
-        <button type="button" onClick={onMore}>Load more</button>
-      )}
-    </section>
-  );
-}
-
 export function EventPage({ id }: { id: string }) {
   const [summary, setSummary] = useState<EventSummaryView | null>(null);
   const [confirmed, setConfirmed] = useState<AttendeePage>({ items: [], nextCursor: null });
@@ -77,6 +76,8 @@ export function EventPage({ id }: { id: string }) {
   const [result, setResult] = useState<SignUpResult | null>(null);
   const [mine, setMine] = useState<MySignup | null>(() => loadMySignup(id));
   const [notice, setNotice] = useState<string | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<FormErrors>({});
+  const [liveMessage, setLiveMessage] = useState("");
 
   const latest = useRef(0);
 
@@ -112,7 +113,10 @@ export function EventPage({ id }: { id: string }) {
     void refresh();
   }, [id, refresh]);
 
-  useEventStream(id, () => { void refresh(); });
+  useEventStream(id, () => {
+    setLiveMessage("Seats updated");
+    void refresh();
+  });
 
   async function loadMore(status: Status) {
     const page = status === "confirmed" ? confirmed : waitlist;
@@ -132,6 +136,9 @@ export function EventPage({ id }: { id: string }) {
 
   async function onSubmit(event: SyntheticEvent) {
     event.preventDefault();
+    const validation = validateForm(name, email);
+    setFieldErrors(validation);
+    if (validation.name !== undefined || validation.email !== undefined) return;
     setSubmitting(true);
     setFormError(null);
     setNotice(null);
@@ -177,51 +184,130 @@ export function EventPage({ id }: { id: string }) {
   }
 
   if (summary === null) {
-    return loadError !== null ? <p className="error" role="alert">{loadError}</p> : <p>Loading...</p>;
+    if (loadError !== null) {
+      return (
+        <div className="space-y-4">
+          <BackLink />
+          <Banner tone="error" role="alert">{loadError}</Banner>
+        </div>
+      );
+    }
+    return (
+      <div role="status" className="space-y-4">
+        <span className="sr-only">Loading...</span>
+        <Skeleton className="h-8 w-1/2" />
+        <Skeleton className="h-40 w-full" />
+      </div>
+    );
   }
 
+  const soldOut = summary.seatsLeft <= 0;
+
   return (
-    <>
-      <h1>{summary.title}</h1>
-      <p className="meta">{new Date(summary.startsAt).toLocaleString()}</p>
-      <p>
-        Capacity {summary.capacity} · Seats left {summary.seatsLeft} · Waitlist {summary.waitlistLength}
-      </p>
-      {loadError !== null && <p className="error" role="alert">{loadError}</p>}
+    <div className="space-y-6">
+      <BackLink />
+      <p aria-live="polite" className="sr-only">{liveMessage}</p>
+      {loadError !== null && <Banner tone="error" role="alert">{loadError}</Banner>}
 
-      <section>
-        <h2>Sign up</h2>
-        <form className="admin-form" onSubmit={(e) => { void onSubmit(e); }}>
-          <label>
-            Name
-            <input value={name} onChange={(e) => { setName(e.target.value); }} maxLength={100} required />
-          </label>
-          <label>
-            Email
-            <input type="email" value={email} onChange={(e) => { setEmail(e.target.value); }} required />
-          </label>
-          <button type="submit" disabled={submitting}>{submitting ? "Signing up..." : "Sign up"}</button>
-        </form>
-        {formError !== null && <p className="error" role="alert">{formError}</p>}
-        {result !== null && <SignUpResultMessage result={result} />}
-        {notice !== null && <p role="status">{notice}</p>}
-        {mine !== null && <button type="button" onClick={() => { void onCancel(); }}>Cancel my spot</button>}
-      </section>
+      <div className="grid gap-6 lg:grid-cols-[1fr_24rem] lg:items-start">
+        <div className="space-y-6">
+          <Card>
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <h1 className="text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl">{summary.title}</h1>
+              {soldOut && <Badge tone="amber">Full</Badge>}
+            </div>
+            <div className="mt-4 flex flex-wrap gap-x-6 gap-y-2 text-sm text-slate-700">
+              <p className="flex items-center gap-2">
+                <CalendarIcon className="h-5 w-5 text-slate-500" />
+                <span>{new Date(summary.startsAt).toLocaleString()}</span>
+              </p>
+              <p className="flex items-center gap-2">
+                <UsersIcon className="h-5 w-5 text-slate-500" />
+                <span>Capacity {summary.capacity}</span>
+              </p>
+            </div>
+            <div className="mt-6">
+              <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2">
+                <p className="text-sm font-semibold text-slate-900">
+                  {summary.seatsLeft} of {summary.capacity} seats left
+                </p>
+                <p className="text-sm text-slate-600">Waitlist {summary.waitlistLength}</p>
+              </div>
+              <ProgressBar value={summary.seatsLeft} max={summary.capacity} label="Seats left" />
+            </div>
+          </Card>
 
-      <AttendeeList
-        title="Confirmed"
-        items={confirmed.items}
-        nextCursor={confirmed.nextCursor}
-        showPosition={false}
-        onMore={() => { void loadMore("confirmed"); }}
-      />
-      <AttendeeList
-        title="Waitlist"
-        items={waitlist.items}
-        nextCursor={waitlist.nextCursor}
-        showPosition
-        onMore={() => { void loadMore("waitlisted"); }}
-      />
-    </>
+          <div className="grid gap-6 md:grid-cols-2">
+            <AttendeeList
+              title="Confirmed"
+              items={confirmed.items}
+              nextCursor={confirmed.nextCursor}
+              showPosition={false}
+              onMore={() => { void loadMore("confirmed"); }}
+            />
+            <AttendeeList
+              title="Waitlist"
+              items={waitlist.items}
+              nextCursor={waitlist.nextCursor}
+              showPosition
+              onMore={() => { void loadMore("waitlisted"); }}
+            />
+          </div>
+        </div>
+
+        <Card className="lg:sticky lg:top-24">
+          <h2 className="text-lg font-semibold text-slate-900">Sign up</h2>
+          <p className="mt-1 text-sm text-slate-600">
+            {soldOut ? "This event is full. You can join the waitlist." : "Reserve your seat in a few seconds."}
+          </p>
+          <form className="mt-5 space-y-4" onSubmit={(e) => { void onSubmit(e); }} noValidate>
+            <Field label="Name" error={fieldErrors.name}>
+              {({ id, describedBy, invalid }) => (
+                <input
+                  id={id}
+                  className={INPUT_CLASS}
+                  autoComplete="name"
+                  value={name}
+                  onChange={(e) => { setName(e.target.value); }}
+                  maxLength={100}
+                  required
+                  aria-invalid={invalid}
+                  aria-describedby={describedBy}
+                />
+              )}
+            </Field>
+            <Field label="Email" error={fieldErrors.email}>
+              {({ id, describedBy, invalid }) => (
+                <input
+                  id={id}
+                  type="email"
+                  className={INPUT_CLASS}
+                  autoComplete="email"
+                  value={email}
+                  onChange={(e) => { setEmail(e.target.value); }}
+                  required
+                  aria-invalid={invalid}
+                  aria-describedby={describedBy}
+                />
+              )}
+            </Field>
+            <Button type="submit" fullWidth loading={submitting}>
+              {submitting ? "Signing up..." : "Sign up"}
+            </Button>
+          </form>
+
+          <div className="mt-4 space-y-3">
+            {formError !== null && <Banner tone="error" role="alert">{formError}</Banner>}
+            {result !== null && <SignUpResultMessage result={result} />}
+            {notice !== null && <Banner tone="success" role="status">{notice}</Banner>}
+            {mine !== null && (
+              <Button variant="danger" fullWidth onClick={() => { void onCancel(); }}>
+                Cancel my spot
+              </Button>
+            )}
+          </div>
+        </Card>
+      </div>
+    </div>
   );
 }
