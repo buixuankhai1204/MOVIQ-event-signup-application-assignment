@@ -158,7 +158,7 @@ When Postgres alone would be the better choice: small events (hundreds of seats)
 - No counter reconciliation job; known gaps from A13 remain.
 - `streamUpdates` swallows subscribe failures by design, so a client may get a stream with no updates until it reconnects.
 - Search is prefix full-text only.
-- Next: a reconciliation job, rate limiting, security headers, a load test, and a browser-level test.
+- Next: improve better UX with make decision about what the attendee can see, the user journey, a reconciliation job, rate limiting, security headers, a load test, and a browser-level test.
 
 Planned features (the author will add these):
 
@@ -169,11 +169,12 @@ Planned features (the author will add these):
 
 ## Time spent
 
-TODO: the author writes here, in their own words, roughly how long they actually spent (the brief asks for this).
+TODO: Over 4 hours
 
 ## AI usage notes
 
-TODO: the author fills this in with their own words.
+- in this project, i spent time to change the assumptions about the this app allow for booking for the ticket platform concept, so it direct into choose the booking with seat rules, a large system in while we just need a small platform for small event to signup with username and email to register. And in default, AI choose the standard clean architecture with very detail, i have to hold this assumption and force AI working on simple architecture to get the final MVP first.
+i try to verify the unit tests and integration tests and make sure i have some meaning tests. And i verify the application i the browser like a end user.
 
 ## More
 
