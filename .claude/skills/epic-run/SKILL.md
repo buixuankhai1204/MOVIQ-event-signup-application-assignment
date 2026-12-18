@@ -136,26 +136,33 @@ possible, §7. Never merge on INCOMPLETE.
 After three rounds with something still open, §7. MINOR and NIT findings are listed in the task's
 report and not fixed.
 
-## 6. Merge the task into the epic branch
+## 6. Open the task PR and merge it into the epic branch
+
+Every task gets a pull request from `task/<id>/T<k>` into `epic/<id>` (never into `main`). Open it
+when the task goes `in-review`, so the diff can be read while the checks run:
+
+```bash
+gh pr create --base epic/<id> --head task/<id>/T<k> --title "T<k>: <title>" --body-file <file>
+```
+
+The body has: the requirement and diagram ids the task covers, what it builds, the tests it added
+and why each one matters, and the verifier and reviewer verdicts once they are in (add them with
+`gh pr comment`). No tool attribution footer.
 
 Only when §5 is clean:
 
 ```bash
-# in the review worktree: bring the task up to the current epic head, then re-verify
-git -C .claude/worktrees/review-<id>-T<k> merge epic/<id>      # catch-up merge, if epic/<id> moved
-```
-
-If the catch-up merge changed anything, run the verifier again. Then, in the epic worktree:
-
-```bash
-git -C .claude/worktrees/epic-<id> merge --no-ff task/<id>/T<k> -m "merge: T<k> <title>"
+# bring the task up to the current epic head, then re-verify if anything changed
+git -C .claude/worktrees/review-<id>-T<k> merge epic/<id>
+gh pr merge <n> --merge          # merge commit, keeps the task branch history readable
+git -C .claude/worktrees/epic-<id> pull --ff-only
 git worktree remove .claude/worktrees/review-<id>-T<k>
 git worktree remove .claude/worktrees/task-<id>-T<k>
 git branch -d task/<id>/T<k>
 ```
 
 Set the row to `merged` in tasks.md, commit `docs(epic): T<k> merged`, and push `epic/<id>`. Then
-start whatever became ready (§3).
+start whatever became ready (§3). Never merge a task PR that is red or unverified.
 
 ## 7. Escalate
 

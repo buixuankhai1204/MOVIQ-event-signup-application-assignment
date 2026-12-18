@@ -141,6 +141,7 @@ time spent, the `curl` timings, AI usage notes placeholder. Out of scope: E2E te
 
 ## Change log
 
+- 2026-12-18: run: `pg` and `ioredis` added to the epic branch by the orchestrator (T1 omitted them and T3 and T4 do not own package.json). Task branches now get a PR into the epic branch, merged once clean (user request).
 - 2026-12-18: first draft, then spec-review rounds 1 to 3 (read use cases folded into T2, React split
   into T7 and T8, T3 and T4 depend on T2, test proofs placed inside existing tests).
 - 2026-12-18: spec review: atomic Lua `tryTake` replaces INCR-then-DECR (inflation race), R21 and R22 added, test notes for R12 and R18.
