@@ -19,6 +19,8 @@ concurrency, SQL, Redis or several layers.
 | T6 | HTTP API, admin token, SSE endpoint | T5 | 5 | M | sonnet | merged | R1, R2, R3, R4, R5, R6, R8, R12, R13, R16, R20, R22 (over HTTP) | D1–D6 (route arrows) | src/presentation/**, src/index.ts wiring, tests/integration/http.test.ts | testing | `npm run typecheck`, `npm test`, `npm run test:integration` | seats_test_T6 / Redis db 6 | code-reviewer, security-reviewer |
 | T7 | React: app shell, search with filters, admin create event | T6 | 6 | M | haiku | merged | R1, R2 (UI) | — | web/src/main.tsx (render App), web/src/App.tsx, web/src/api/**, web/src/pages/EventList*, web/src/pages/AdminCreateEvent* | none | `npm run typecheck --workspace web`, `npm run build --workspace web` | — | code-reviewer |
 | T8 | React: event page with SSE, sign-up, cancel, README | T7 | 7 | M | sonnet | merged | R3, R4, R5, R8, R9, R12, R20 (UI) | D6 (client side) | web/src/App.tsx (add the event-page route), web/src/pages/EventPage*, web/src/hooks/useEventStream*, web/src/lib/mySignup*, README.md | none | `npm run typecheck --workspace web`, `npm test --workspace web`, `npm run build --workspace web` | — | code-reviewer, security-reviewer |
+| T9 | Tailwind CSS professional UI/UX for every page | T8 | 8 | M | sonnet | in-progress | R1, R2, R3, R4, R5, R8, R9 (UI look only, behaviour unchanged) | — | web/package.json, package-lock.json, web/vite.config.ts, web/index.html, web/src/index.css, web/src/main.tsx, web/src/App.tsx, web/src/components/**, web/src/pages/** | none | `npm run typecheck --workspace web`, `npm test --workspace web`, `npm run build --workspace web`, `npm run lint` | — | code-reviewer |
+| T10 | Four-container Docker setup (web, backend, Redis, Postgres) and one-command run in the README | T8 | 8 | M | sonnet | in-progress | R23 | — | Dockerfile, web/Dockerfile, web/nginx.conf, .dockerignore, docker-compose.yml, .env.example, README.md | none | `docker compose config`, `docker compose build`, then the README command on alternate ports with `curl` | — | code-reviewer, security-reviewer |
 
 Wave = 1 + the highest wave among its dependencies. Tasks with the same wave can run in parallel
 if their "Files (owned)" do not overlap. T6 owns the `src/index.ts` wiring after T1 created it.
@@ -38,6 +40,8 @@ flowchart LR
   T5 --> T6
   T6 --> T7
   T7 --> T8
+  T8 --> T9
+  T8 --> T10
 ```
 
 ## Task details
@@ -120,6 +124,14 @@ page shows seats left, 3 attendees and the waitlist in order (R3), `GET /api/eve
 returns 200 with Redis stopped (R13), and 200 sequential cache-hit reads on seeded data have p95
 below 300 ms (R16). Out of scope: React.
 
+### T9 — Tailwind UI
+
+Add Tailwind CSS to the web workspace and restyle every page (event list with search and filters, event page, admin create) for a professional, responsive, accessible UI/UX, without changing behaviour, routes, API calls or the one web test. Expected: a header with brand and navigation, event cards in a responsive grid with date and capacity and a Full badge, a tidy filter bar, skeleton loading states, friendly empty and error states, an event page with a details card, a seats-left progress bar, a sign-up card (sticky on wide screens), confirmed list and numbered waitlist, success, warning and error banners with icons, live-region announcements for live updates, visible focus rings, readable contrast, reduced-motion respect, a clean admin token gate and form. Inline SVG icons, no icon or component library. Out of scope: backend, Docker, README.
+
+### T10 — Docker, four containers, one command
+
+`docker compose up --build` starts `web` (nginx serving the built React app, proxying `/api/` to the backend with HTTP/1.1, no buffering and a long read timeout so SSE works), `api` (multi-stage Node image, non-root, runs the migrations on start and the sample data when `SEED_ON_START=true`, waits for healthy Postgres and Redis), `postgres` (named volume, healthcheck) and `redis` (healthcheck). Host ports `WEB_PORT` (8080), `API_PORT` (3000), `POSTGRES_PORT` (5432) and `REDIS_PORT` (6379) are configurable. The web image is built with a same-origin API base (empty `VITE_API_BASE`). `docker compose up -d postgres redis` keeps working for local development. README: one command to run the whole app at the top, the URL, the admin token and how to change it, seeded data, how to stop (`docker compose down`, `-v` to drop data), and the development workflow kept below. Verification runs on an isolated project name and alternate ports so it does not touch other containers. Out of scope: production hardening, TLS, CI.
+
 ### T7 — React shell, search, admin create
 
 App shell and routing, a typed API client, the event list with a search box (title), state filter
@@ -140,6 +152,8 @@ waitlisted person take the seat), assumptions copied from epic.md, trade-offs, w
 time spent, the `curl` timings, AI usage notes placeholder. Out of scope: E2E tests.
 
 ## Change log
+
+- 2026-12-18: run, user request in chat: T9 (Tailwind UI for every page) and T10 (four-container Docker setup and a one-command README run) added as the next tasks, both on Sonnet. They own disjoint files and run in parallel. T9 owns the web workspace and the lockfile (it adds tailwind), T10 owns the Dockerfiles, compose file and README. The 8-task cap is exceeded on the user's explicit request.
 
 - 2026-12-18: run: T8 merged. The orchestrator did an in-browser pass (list, sold-out page, sign-up, live update in a second tab, promotion on cancel, cancel from the UI, 409 on re-signup) and found a stale position message, fixed by rewording. All tasks merged, epic moves to integrating.
 - 2026-12-18: run: T7 also owns `web/src/main.tsx` (T1 left a placeholder that does not render the app).
