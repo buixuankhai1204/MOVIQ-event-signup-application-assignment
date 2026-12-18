@@ -1,7 +1,7 @@
 ---
 id: 1-seat-signup-waitlist
 title: Seats — event signup with waitlist
-status: integrating
+status: running
 merge_policy: human
 approved_by: buixuankhai1204
 approved_at: 2026-12-18T04:09:58Z
@@ -28,7 +28,7 @@ with a path to 100,000.
 In: admin creates events; search events (full-text on the title, filters by state and date range);
 event page (details, seats left, attendee list, waitlist); sign up; waitlist with position; cancel
 with promotion (id and email must match); SSE stream of seat counts; Redis seat counter and read
-cache; seed data including a full event with a small waitlist; README run instructions.
+cache; seed data including a full event with a small waitlist; a Tailwind CSS professional UI for every page (T9); a four-container Docker setup (web, backend, Redis, Postgres) started with one command (T10); README run instructions.
 This is sign-up behavior, not booking: a sign-up reserves a place, with no payment, no hold timer and
 no checkout.
 Out: E2E tests, user accounts and login (admin uses one shared token), email sending, payments, seat
@@ -61,6 +61,7 @@ load testing (the 100,000-seat path is designed for, not measured), Redis Cluste
 | R20 | When someone cancels with an attendee id and email that do not match the same sign-up, the system shall refuse and change nothing. | unit: a wrong email on cancel is rejected and the attendee stays confirmed; integration (HTTP): the same request returns 404 |
 | R21 | While Redis is unavailable, the system shall reject sign-up and cancel with a 503 and write nothing. | unit: with a counter fake that throws, `signUp` and `cancelSignUp` fail with the unavailable error and the repository fake records no write |
 | R22 | If the admin token is missing or wrong, the system shall reject event creation with a 401 and write nothing. | integration (HTTP): `POST /api/events` without the token gets 401 and no event exists |
+| R23 | When an operator runs `docker compose up --build` on a machine with Docker, the system shall start the web, backend, Redis and Postgres containers, apply the migrations and serve the app from one address. | verifier (manual, by `curl` and a browser pass): after the single command, the web address returns the app, `GET /api/events` through the web container returns the seeded events, and an SSE stream through the web container receives a seats event after a sign-up |
 
 ## Assumptions
 
@@ -132,6 +133,8 @@ Q5 waitlist in Postgres; Q6 date-range filter included.
   confirmed, and a sold-out fan meeting with capacity 5, 5 confirmed and 3 waitlisted, so the user
   can cancel one confirmed attendee and watch the first waitlisted person get the seat.
 
+- A16: **UI and containers (added by the user during the build).** Every page uses Tailwind CSS with a responsive, accessible layout (labels, focus rings, live-region announcements, readable contrast, loading, empty and error states). The Docker setup has four containers: `web` (nginx serving the built React app and proxying `/api` to the backend with SSE buffering off), `api` (the Node server, which applies migrations on start and loads the sample events when `SEED_ON_START` is true), `postgres` and `redis`. Host ports are configurable through `WEB_PORT`, `API_PORT`, `POSTGRES_PORT` and `REDIS_PORT` (defaults 8080, 3000, 5432, 6379), so the one-command run does not clash with a local dev setup. `docker compose up -d postgres redis` still starts only the two services for local development and tests. The compose default admin token is a placeholder that the README tells the reader to change.
+
 ## Open questions
 
 None. Q1 to Q6 are answered (see Design assumptions).
@@ -144,3 +147,4 @@ None. Q1 to Q6 are answered (see Design assumptions).
   filters, cache 15 s and 30 s, seed with a full event and waitlist, product assumptions P1 to P7.
   Requirements renumbered R1 to R22 (adds R6 cancelled re-signup, R20 cancel identity, R21 Redis-down 503, R22 admin 401).
 - 2026-12-18: spec review found an inflation race in the INCR-then-DECR gate: replaced by a conditional atomic increment (Lua script).
+- 2026-12-18: run, user request in chat: Tailwind UI for all pages (T9) and a four-container Docker setup with a one-command run (T10, adds R23 and A16). The epic goes back to `running` until T9 and T10 merge, and exceeds the 8-task cap on the user's explicit request.
