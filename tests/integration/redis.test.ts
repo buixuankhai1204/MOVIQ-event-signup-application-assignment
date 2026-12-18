@@ -21,7 +21,16 @@ afterAll(async () => {
 describe("redis adapters", () => {
   it("50 parallel tryTake calls on capacity 10 succeed exactly 10 times", async () => {
     const counter = new RedisSeatCounter(redis);
+    const missing = randomUUID();
+    expect(await counter.tryTake(missing, 10)).toBe(-2);
+    await counter.release(missing);
+    expect(await redis.exists(`seats:{${missing}}:taken`)).toBe(0);
+    await counter.initIfMissing(missing, 0);
+    await counter.release(missing);
+    expect(await redis.get(`seats:{${missing}}:taken`)).toBe("0");
+
     const id = randomUUID();
+    await counter.initIfMissing(id, 0);
     const results = await Promise.all(Array.from({ length: 50 }, () => counter.tryTake(id, 10)));
     expect(results.filter((r) => r > 0)).toHaveLength(10);
     expect(results.filter((r) => r === -1)).toHaveLength(40);

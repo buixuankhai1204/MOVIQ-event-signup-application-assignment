@@ -3,11 +3,22 @@ import type { SeatCounter } from "../../usecase/ports.js";
 import { seatKey } from "./keys.js";
 
 const TAKE_SCRIPT = `
-local v = tonumber(redis.call('GET', KEYS[1]) or '0')
-if v < tonumber(ARGV[1]) then
+local raw = redis.call('GET', KEYS[1])
+if not raw then
+  return -2
+end
+if tonumber(raw) < tonumber(ARGV[1]) then
   return redis.call('INCR', KEYS[1])
 end
 return -1
+`;
+
+const RELEASE_SCRIPT = `
+local raw = redis.call('GET', KEYS[1])
+if raw and tonumber(raw) > 0 then
+  return redis.call('DECR', KEYS[1])
+end
+return 0
 `;
 
 export class RedisSeatCounter implements SeatCounter {
@@ -19,11 +30,15 @@ export class RedisSeatCounter implements SeatCounter {
   }
 
   async release(eventId: string): Promise<void> {
-    await this.redis.decr(seatKey(eventId));
+    await this.redis.eval(RELEASE_SCRIPT, 1, seatKey(eventId));
   }
 
   async restore(eventId: string): Promise<void> {
     await this.redis.incr(seatKey(eventId));
+  }
+
+  async drop(eventId: string): Promise<void> {
+    await this.redis.del(seatKey(eventId));
   }
 
   async exists(eventId: string): Promise<boolean> {
