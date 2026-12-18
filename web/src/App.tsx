@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import "./pages/EventList.css";
 import { AdminCreateEvent } from "./pages/AdminCreateEvent";
 import { EventList } from "./pages/EventList";
+import { EventPage } from "./pages/EventPage";
 
 export type Route =
   | { name: "list" }
@@ -15,6 +16,9 @@ export function parseRoute(hash: string): Route {
   if (first === undefined) return { name: "list" };
   if (first === "admin" && segments.length === 1) return { name: "admin" };
   if (first === "events" && second !== undefined && segments.length === 2) {
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(second)) {
+      return { name: "notFound" };
+    }
     return { name: "event", id: second };
   }
   return { name: "notFound" };
@@ -45,9 +49,8 @@ export function App() {
       <main>
         {route.name === "list" && <EventList />}
         {route.name === "admin" && <AdminCreateEvent />}
-        {/* T8: replace this placeholder with the event page for route.name === "event" */}
-        {route.name === "event" && <p>Event page coming</p>}
-        {route.name === "notFound" && <p>Page not found.</p>}
+        {route.name === "event" && <EventPage key={route.id} id={route.id} />}
+        {route.name === "notFound" && <p>Event or page not found.</p>}
       </main>
     </>
   );
