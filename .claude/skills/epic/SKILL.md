@@ -18,7 +18,11 @@ epics, or generic best practice that the brief does not ask for.
 - Backend: Node.js + TypeScript, Express. Layers: `src/domain`, `src/usecase`, `src/repository`,
   `src/presentation`. Dependencies point inward.
 - Frontend: React + TypeScript in `web/`.
-- Database: Postgres through the `pg` driver. Redis for caching only.
+- Database: Postgres through the `pg` driver is the source of truth. Redis (`ioredis`) holds the
+  per-event seat counter (`INCR`/`DECR`, the fast admission gate), the cached event reads,
+  and pub/sub that fans out seat changes to SSE streams.
+- Realtime: Server-Sent Events (SSE) from the API to React. No WebSockets, no message broker.
+- Seats: no seat numbers. Capacity is one number per event: no seat numbers and no ticket areas.
 - Tests: unit tests and a few Postgres integration tests. No E2E tests (the brief leaves this to us;
   it is decided).
 - Changing one of these is a question for the user, never an assumption.
@@ -67,6 +71,8 @@ Copy `${CLAUDE_SKILL_DIR}/templates/design.md`. One sequence diagram per flow (h
 failure path, each compensation). Name the layer that owns each step. Routes are listed as
 `METHOD /path` in the Routes table, and each diagram arrow that calls a route uses the same
 method and path.
+Mermaid breaks on a `;` inside message text (it is a statement separator): write `,` instead.
+Check every diagram parses before the spec review.
 
 ## 6. Write `tasks.md`
 

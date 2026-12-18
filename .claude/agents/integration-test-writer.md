@@ -22,7 +22,7 @@ not write browser or full-stack tests.
 2. Locking the event row blocks a second transaction until the first commits (two connections,
    assert ordering).
 3. A rolled-back transaction leaves no attendee row behind.
-4. The waitlist query returns rows in `created_at, id` order and the first waitlisted row is the
+4. The waitlist query returns rows in `seq` order and the first waitlisted row is the
    one promoted.
 5. Counting confirmed attendees returns the right number after cancels.
 

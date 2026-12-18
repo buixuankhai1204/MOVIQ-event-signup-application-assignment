@@ -5,8 +5,9 @@
 - Backend: Node.js + TypeScript, Express for HTTP. Layers: `src/domain`, `src/usecase`,
   `src/repository`, `src/presentation`. Dependencies point inward (see the `clean-architecture-check` hook).
 - Frontend: React + TypeScript under `web/`, calling the HTTP API only.
-- Data: Postgres through the `pg` driver. Schema changes are numbered SQL files in `db/migrations/`.
-- Cache: Redis for the event page summary only (see the `add-caching` skill).
+- Data: Postgres through the `pg` driver (source of truth). Schema changes are numbered SQL files in `db/migrations/`.
+- Redis: seat counter per event (`INCR`), cached event reads (see the `add-caching` skill), and pub/sub for SSE.
+- Realtime: SSE from the API to React.
 
 ## Data model
 
@@ -55,8 +56,8 @@ sequenceDiagram
   participant R as Repository (pg)
   A->>P: POST /api/events/:id/signups
   P->>U: signUp(eventId, name, email)
-  U->>R: BEGIN; SELECT event FOR UPDATE
-  U->>R: count confirmed; insert attendee (confirmed or waitlisted)
+  U->>R: BEGIN, SELECT event FOR UPDATE
+  U->>R: count confirmed, insert attendee (confirmed or waitlisted)
   U->>R: COMMIT
   U-->>P: confirmed or waitlisted position
   P-->>A: 201
@@ -72,7 +73,7 @@ sequenceDiagram
   participant R as Repository (pg)
   A->>P: DELETE /api/events/:id/signups/:attendeeId
   P->>U: cancel(eventId, attendeeId)
-  U->>R: BEGIN; SELECT event FOR UPDATE; mark cancelled
+  U->>R: BEGIN, SELECT event FOR UPDATE, mark cancelled
   U->>R: if was confirmed: promote earliest waitlisted
   U->>R: COMMIT
   U-->>P: promoted id or null
