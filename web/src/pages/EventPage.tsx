@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type SyntheticEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type SyntheticEvent } from "react";
 import { ApiError } from "../api/client";
 import { useEventStream } from "../hooks/useEventStream";
 import { clearMySignup, loadMySignup, saveMySignup, type MySignup } from "../lib/mySignup";
@@ -78,19 +78,30 @@ export function EventPage({ id }: { id: string }) {
   const [mine, setMine] = useState<MySignup | null>(() => loadMySignup(id));
   const [notice, setNotice] = useState<string | null>(null);
 
+  const latest = useRef(0);
+
   const refresh = useCallback(async () => {
+    const ticket = ++latest.current;
     try {
       const [s, c, w] = await Promise.all([
         fetchSummary(id),
         fetchAttendees(id, "confirmed"),
         fetchAttendees(id, "waitlisted"),
       ]);
+      if (ticket !== latest.current) return;
       setSummary(s);
       setConfirmed(c);
       setWaitlist(w);
       setLoadError(null);
     } catch (error) {
-      setLoadError(error instanceof ApiError && error.status === 404 ? "Event not found." : messageOf(error));
+      if (ticket !== latest.current) return;
+      if (error instanceof ApiError && error.status === 404) {
+        clearMySignup(id);
+        setMine(null);
+        setLoadError("Event not found.");
+      } else {
+        setLoadError(messageOf(error));
+      }
     }
   }, [id]);
 

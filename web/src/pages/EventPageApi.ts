@@ -52,7 +52,7 @@ function postJson<T>(path: string, body: unknown): Promise<T> {
 }
 
 export async function fetchSummary(eventId: string): Promise<EventSummaryView> {
-  const page = await call<{ event: EventSummaryView }>(`/api/events/${eventId}`);
+  const page = await call<{ event: EventSummaryView }>(`/api/events/${encodeURIComponent(eventId)}`);
   return page.event;
 }
 
@@ -63,13 +63,13 @@ export function fetchAttendees(
 ): Promise<AttendeePage> {
   const query = new URLSearchParams({ status });
   if (cursor !== undefined) query.set("cursor", cursor);
-  return call<AttendeePage>(`/api/events/${eventId}/attendees?${query.toString()}`);
+  return call<AttendeePage>(`/api/events/${encodeURIComponent(eventId)}/attendees?${query.toString()}`);
 }
 
 export function postSignUp(eventId: string, name: string, email: string): Promise<SignUpResult> {
-  return postJson<SignUpResult>(`/api/events/${eventId}/signups`, { name, email });
+  return postJson<SignUpResult>(`/api/events/${encodeURIComponent(eventId)}/signups`, { name, email });
 }
 
 export function postCancel(eventId: string, attendeeId: string, email: string): Promise<{ promoted: string | null }> {
-  return postJson(`/api/events/${eventId}/signups/${attendeeId}/cancel`, { email });
+  return postJson(`/api/events/${encodeURIComponent(eventId)}/signups/${encodeURIComponent(attendeeId)}/cancel`, { email });
 }

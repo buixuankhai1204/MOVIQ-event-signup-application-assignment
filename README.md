@@ -32,14 +32,30 @@ The integration tests use `TEST_DATABASE_URL` (default `postgres://seats:seats@l
 
 ## Try the sold-out event
 
-The seed creates three events (A15). Open the sold-out fan meeting (capacity 5, 5 confirmed, 3 waitlisted). Open its page in two browser tabs. In one tab, sign up with a new name and email: you are put on the waitlist and the page stores your sign-up for this browser session. To see a promotion, cancel a confirmed attendee through the API:
+The seed creates three events (A15). The sold-out fan meeting has the fixed id `00000000-0000-4000-8000-000000000003` (capacity 5, 5 confirmed, 3 waitlisted). Open http://localhost:5173/#/events/00000000-0000-4000-8000-000000000003 in two browser tabs. The confirmed attendees have the emails `holder1@example.com` to `holder5@example.com`; the waitlisted ones are `waiting1@example.com` to `waiting3@example.com`. Get a confirmed attendee id from the API (the list returns ids, the page shows names only):
 
 ```bash
-curl -X POST http://localhost:3000/api/events/<eventId>/signups/<attendeeId>/cancel \
-  -H 'Content-Type: application/json' -d '{"email":"<that attendee email>"}'
+curl 'http://localhost:3000/api/events/00000000-0000-4000-8000-000000000003/attendees?status=confirmed'
 ```
 
-The first waitlisted person moves to the confirmed list, the waitlist positions shift, and both tabs update without a reload. The attendee list shows names only, so take the id and email from the seed output or the database. You can also sign up on that event yourself and press "Cancel my spot" when you are confirmed.
+The first holder has id `00000000-0000-4003-8000-0000000003e9`. Cancel that holder:
+
+```bash
+curl -X POST http://localhost:3000/api/events/00000000-0000-4000-8000-000000000003/signups/00000000-0000-4003-8000-0000000003e9/cancel \
+  -H 'Content-Type: application/json' -d '{"email":"holder1@example.com"}'
+```
+
+The first waitlisted person moves to the confirmed list, the waitlist positions shift, and both tabs update without a reload. Alternatively, sign up yourself on the page (you join the waitlist, and the page keeps your sign-up for this browser session); once you are confirmed, "Cancel my spot" appears.
+
+## Create an event as admin
+
+Set `ADMIN_TOKEN` in `.env` and restart `npm run dev`. Open http://localhost:5173/#/admin, enter the token, then fill in the title, a future start time and a capacity, and submit. The new event appears in the list at http://localhost:5173/#/.
+
+## Latency (R16)
+
+The check that cache-hit reads have a p95 under 300 ms is the integration test `tests/integration/http.test.ts` ("serves 200 sequential cache-hit reads with p95 below 300 ms").
+
+TODO: the author pastes their own `curl -w "%{time_total}"` timings here.
 
 ## Assumptions
 

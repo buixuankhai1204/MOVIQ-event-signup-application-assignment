@@ -3,6 +3,8 @@ export interface MySignup {
   email: string;
 }
 
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 function key(eventId: string): string {
   return `seats:mySignup:${eventId}`;
 }
@@ -23,6 +25,7 @@ export function loadMySignup(eventId: string): MySignup | null {
     if (typeof parsed !== "object" || parsed === null) return null;
     const { attendeeId, email } = parsed as Record<string, unknown>;
     if (typeof attendeeId !== "string" || typeof email !== "string") return null;
+    if (!UUID.test(attendeeId)) return null;
     return { attendeeId, email };
   } catch {
     return null;
