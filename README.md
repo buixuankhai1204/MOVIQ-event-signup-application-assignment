@@ -108,6 +108,7 @@ Design assumptions:
 - No accounts; one shared admin token.
 - No rate limiting, no cap on SSE connections, no security headers.
 - No email notifications.
+- The page does not update the visitor's own position or notify them of a promotion (it needs a per-attendee status endpoint, which would be the next step; the lists and counts do update live).
 - No event edit or delete.
 - No load test of the 100,000-seat path.
 - No counter reconciliation job; known gaps from A13 remain.
