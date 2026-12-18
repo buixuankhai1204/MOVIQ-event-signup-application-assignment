@@ -97,12 +97,12 @@ Design assumptions:
 - A3: One waitlist per event, ordered by sign-up time with a database sequence as tie-break.
 - A4: Cancel needs the attendee id and the email, and both must belong to the same sign-up; a mismatch is a 404. The browser keeps them in `sessionStorage` after sign-up. Lists show names only.
 - A5: Postgres is the source of truth. The Redis counter `seats:{eventId}:taken` equals the confirmed count and is the fast admission gate: one atomic Lua script increments only while below capacity and returns the new value or -1. The counter is rebuilt from Postgres when missing.
-- A6: Redis down means sign-up and cancel return 503 (fail closed). Reads fail open to Postgres.
+- A6: Redis down means sign-up, and a cancel that has to free a seat, return 503 (fail closed). Reads fail open to Postgres. Cancelling a waitlisted spot, or a cancel that promotes someone, does not touch the counter and still works.
 - A7: Sign-up writes to Postgres synchronously. No queue or broker.
 - A8: SSE pushes counts only (seats left, waitlist length). The browser refetches the lists, so no names or emails travel on the stream. Fan-out across API instances uses Redis pub/sub. `Last-Event-ID` replay is not built; a reconnecting client refetches.
 - A9: The event summary is cached in Redis for 15 s and search results for 30 s, each with jitter. The summary is deleted after each commit that changes it, so it is stale for up to 15 s only if that delete fails. Search can lag by up to 30 s and never shows exact seats left. Attendee lists are paginated from Postgres and not cached (personal data).
 - A10: Search is Postgres full-text search on the title (`tsvector`, GIN index, `simple` configuration, prefix matching). Filters: `state` (`upcoming`, `past`, `full` meaning someone is on the waitlist) and a `from`/`to` date range. Keyset pagination ordered by start time. No typo tolerance or ranking.
-- A11: The seat decision is O(1) (`INCR`) and independent of capacity; lists are paginated; Redis keys carry the event id in a hash tag for a future cluster. 100,000 seats is designed for, not load-tested.
+- A11: The seat decision is O(1) (one atomic Lua script on the Redis counter) and independent of capacity; lists are paginated; Redis keys carry the event id in a hash tag for a future cluster. 100,000 seats is designed for, not load-tested.
 - A12: Dates are stored in UTC and shown in the browser's time zone. A past date is rejected on creation.
 - A13: Counter reconciliation is not built. If Redis loses data while a sign-up sits between its `INCR` and its commit, the rebuilt counter can briefly undercount by the in-flight sign-ups. The rebuild runs under the event row lock to keep that window small, and the same small window exists after any counter key deletion (a failed COMMIT, give-back or cancel). A cancel that fails after its release can leave the counter one seat low until the key is rebuilt. Known gaps accepted after review: (a) a cancel whose Redis release is applied but whose reply is lost leaves the counter one seat low until the next rebuild, so one extra sign-up could be confirmed over capacity; (b) a slow-path rebuild inside the outer transaction can leave a stale counter if that transaction rolls back (it needs a lost key, a free seat and a waitlist at once); (c) a seat take whose reply is lost overstates the counter by one, which is safe.
 - A14: Email matching is case-insensitive and trimmed. Attendee pages hold 50 items (max 100); search pages 20 (max 50). Names are 1 to 100 characters, titles 1 to 150.
@@ -115,7 +115,7 @@ Design assumptions:
 - SSE with Redis pub/sub carrying counts only. It is simple and leaks no personal data, but clients refetch after every message.
 - One capacity per event, no areas. It keeps the seat decision a single number.
 - Cache TTLs of 15 s (event summary, deleted on change) and 30 s (search), with jitter so keys do not expire together.
-- 503 when Redis is down for sign-up and cancel: refusing is safer than overselling.
+- 503 when Redis is down for sign-up and for a cancel that frees a seat: refusing is safer than overselling.
 - Tests: the sign-up and waitlist logic has unit tests, and a few integration tests cover what unit tests cannot. There is no E2E suite: the UI is thin and the risk is in the seat logic.
 
 ## Tests and why

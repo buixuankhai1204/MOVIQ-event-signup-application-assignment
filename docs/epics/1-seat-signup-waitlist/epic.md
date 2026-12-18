@@ -1,7 +1,7 @@
 ---
 id: 1-seat-signup-waitlist
 title: Seats — event signup with waitlist
-status: running
+status: done
 merge_policy: human
 approved_by: buixuankhai1204
 approved_at: 2026-12-18T04:09:58Z
@@ -59,7 +59,7 @@ load testing (the 100,000-seat path is designed for, not measured), Redis Cluste
 | R18 | While the waitlist is not empty, the system shall not confirm a new sign-up into a seat freed by a cancel. | integration: with the cancel transaction held open on the event lock, a sign-up that arrives is waitlisted once the cancel commits, and the promoted person holds the seat |
 | R19 | When an operator runs the seed script on a migrated database, the system shall load three sample events, including a full event with three waitlisted attendees. | integration: after `migrate` and `seed`, search returns 3 events and the sold-out event has 5 confirmed and 3 waitlisted attendees |
 | R20 | When someone cancels with an attendee id and email that do not match the same sign-up, the system shall refuse and change nothing. | unit: a wrong email on cancel is rejected and the attendee stays confirmed; integration (HTTP): the same request returns 404 |
-| R21 | While Redis is unavailable, the system shall reject sign-up and cancel with a 503 and write nothing. | unit: with a counter fake that throws, `signUp` and `cancelSignUp` fail with the unavailable error and the repository fake records no write |
+| R21 | While Redis is unavailable, the system shall reject a sign-up, and a cancel that has to free a seat, with a 503 and write nothing. | unit: with a counter fake that throws, `signUp` and the seat-freeing branch of `cancelSignUp` fail with the unavailable error and the repository fake records no write |
 | R22 | If the admin token is missing or wrong, the system shall reject event creation with a 401 and write nothing. | integration (HTTP): `POST /api/events` without the token gets 401 and no event exists |
 | R23 | When an operator runs `docker compose up --build` on a machine with Docker, the system shall start the web, backend, Redis and Postgres containers, apply the migrations and serve the app from one address. | verifier (manual, by `curl` and a browser pass): after the single command, the web address returns the app, `GET /api/events` through the web container returns the seeded events, and an SSE stream through the web container receives a seats event after a sign-up |
 
@@ -98,8 +98,9 @@ Q5 waitlist in Postgres; Q6 date-range filter included.
   of confirmed attendees and is the fast admission gate. The gate is one atomic Lua script that
   increments only while the value is below the capacity (so overflow sign-ups never inflate the
   counter) and returns the new value or -1. The counter is rebuilt from Postgres when missing.
-- A6: **Redis down means sign-up and cancel return 503** (fail closed, so seats are never
-  oversold), while reads fail open to Postgres.
+- A6: **Redis down means sign-up, and a cancel that has to free a seat, return 503** (fail closed,
+  so seats are never oversold), while reads fail open to Postgres. A cancel of a waitlisted spot, or
+  a cancel that promotes the first waitlisted person, does not touch the counter and still works.
 - A7: **Sign-up writes to Postgres synchronously.** No queue or broker: the request returns after
   the row is committed.
 - A8: **SSE pushes counts only** (seats left, waitlist length, a change marker). The browser
@@ -148,3 +149,4 @@ None. Q1 to Q6 are answered (see Design assumptions).
   Requirements renumbered R1 to R22 (adds R6 cancelled re-signup, R20 cancel identity, R21 Redis-down 503, R22 admin 401).
 - 2026-12-18: spec review found an inflation race in the INCR-then-DECR gate: replaced by a conditional atomic increment (Lua script).
 - 2026-12-18: run, user request in chat: Tailwind UI for all pages (T9) and a four-container Docker setup with a one-command run (T10, adds R23 and A16). The epic goes back to `running` until T9 and T10 merge, and exceeds the 8-task cap on the user's explicit request.
+- 2026-12-18: run finished: all tasks T1 to T10 merged into the epic branch through their own PRs. Wording fixes after the epic review: R21 and A6 (cancel needs Redis only when it frees a seat), README A6 and A11 (the seat decision is a Lua script, not a plain INCR).
