@@ -71,6 +71,8 @@ Copy `${CLAUDE_SKILL_DIR}/templates/design.md`. One sequence diagram per flow (h
 failure path, each compensation). Name the layer that owns each step. Routes are listed as
 `METHOD /path` in the Routes table, and each diagram arrow that calls a route uses the same
 method and path.
+Mermaid breaks on a `;` inside message text (it is a statement separator): write `,` instead.
+Check every diagram parses before the spec review.
 
 ## 6. Write `tasks.md`
 

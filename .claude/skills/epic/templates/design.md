@@ -56,8 +56,8 @@ sequenceDiagram
   participant R as Repository (pg)
   A->>P: POST /api/events/:id/signups
   P->>U: signUp(eventId, name, email)
-  U->>R: BEGIN; SELECT event FOR UPDATE
-  U->>R: count confirmed; insert attendee (confirmed or waitlisted)
+  U->>R: BEGIN, SELECT event FOR UPDATE
+  U->>R: count confirmed, insert attendee (confirmed or waitlisted)
   U->>R: COMMIT
   U-->>P: confirmed or waitlisted position
   P-->>A: 201
@@ -73,7 +73,7 @@ sequenceDiagram
   participant R as Repository (pg)
   A->>P: DELETE /api/events/:id/signups/:attendeeId
   P->>U: cancel(eventId, attendeeId)
-  U->>R: BEGIN; SELECT event FOR UPDATE; mark cancelled
+  U->>R: BEGIN, SELECT event FOR UPDATE, mark cancelled
   U->>R: if was confirmed: promote earliest waitlisted
   U->>R: COMMIT
   U-->>P: promoted id or null

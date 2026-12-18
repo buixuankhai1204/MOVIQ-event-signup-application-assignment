@@ -67,7 +67,7 @@ sequenceDiagram
   O->>P: POST /api/events
   P->>U: createEvent(input)
   U->>U: validate (domain rules)
-  U->>R: BEGIN; insert event and areas; COMMIT
+  U->>R: BEGIN, insert event and areas, COMMIT
   U->>C: SET seats:{eventId}:<areaId>:taken 0 for each area (NX)
   U-->>P: event
   P-->>O: 201 event
@@ -90,13 +90,13 @@ sequenceDiagram
   U->>C: INCR seats:{eventId}:<areaId>:taken (D7 rebuild first if key missing)
   C-->>U: n (n <= capacity)
   Note over U,C: Redis unreachable on INCR: 503, nothing written
-  U->>R: BEGIN; insert attendee confirmed; COMMIT
+  U->>R: BEGIN, insert attendee confirmed, COMMIT
   alt insert fails (duplicate email or error)
     U->>C: DECR seats:{eventId}:<areaId>:taken
     U-->>P: 409 or error
     P-->>A: 409 or 500
   else committed
-    U->>C: DEL evt:{eventId}:summary; PUBLISH evt:{eventId}:updates
+    U->>C: DEL evt:{eventId}:summary, PUBLISH evt:{eventId}:updates
     U-->>P: confirmed
     P-->>A: 201 confirmed
   end
@@ -117,15 +117,15 @@ sequenceDiagram
   U->>C: INCR seats counter
   C-->>U: n (n > capacity)
   U->>C: DECR (undo)
-  U->>R: BEGIN; SELECT area FOR UPDATE
+  U->>R: BEGIN, SELECT area FOR UPDATE
   U->>C: INCR again under the lock
   alt a seat was freed meanwhile (n <= capacity)
-    U->>R: insert attendee confirmed; COMMIT
+    U->>R: insert attendee confirmed, COMMIT
   else still full
     U->>C: DECR (undo)
-    U->>R: insert attendee waitlisted; compute position; COMMIT
+    U->>R: insert attendee waitlisted, compute position, COMMIT
   end
-  U->>C: DEL evt:{eventId}:summary; PUBLISH evt:{eventId}:updates
+  U->>C: DEL evt:{eventId}:summary, PUBLISH evt:{eventId}:updates
   U-->>P: confirmed or waitlisted position
   P-->>A: 201
   Note over U,C: Redis unreachable: 503, nothing written. Duplicate email: DECR if incremented, 409. Redis failure under the lock: roll back and return 503.
@@ -143,7 +143,7 @@ sequenceDiagram
   A->>P: DELETE /api/events/:id/signups/:attendeeId
   P->>U: cancel(eventId, attendeeId)
   U->>C: EXISTS seats counter (D7 rebuild if missing)
-  U->>R: BEGIN; SELECT area FOR UPDATE; mark attendee cancelled
+  U->>R: BEGIN, SELECT area FOR UPDATE, mark attendee cancelled
   alt attendee was confirmed and waitlist not empty
     U->>R: promote earliest waitlisted (ORDER BY seq LIMIT 1) to confirmed
     Note over U,C: counter unchanged: the freed seat is handed over, so a new sign-up cannot take it
@@ -154,7 +154,7 @@ sequenceDiagram
   end
   U->>R: COMMIT
   Note over U,C: if COMMIT fails after the DECR, INCR to undo it
-  U->>C: DEL evt:{eventId}:summary; PUBLISH evt:{eventId}:updates
+  U->>C: DEL evt:{eventId}:summary, PUBLISH evt:{eventId}:updates
   U-->>P: promoted id or null
   P-->>A: 200
   Note over P,A: 404 unknown or already cancelled id. 503 when the DECR cannot reach Redis (transaction rolled back). The DECR stays inside the lock on purpose: if it ran after COMMIT, a waitlist join could see a full counter while a seat is free.
@@ -217,7 +217,7 @@ sequenceDiagram
   participant R as Repository (pg)
   U->>C: EXISTS seats counter
   alt key missing
-    U->>R: BEGIN; SELECT area FOR UPDATE; count confirmed
+    U->>R: BEGIN, SELECT area FOR UPDATE, count confirmed
     U->>C: SET counter = count NX
     U->>R: COMMIT
   end
