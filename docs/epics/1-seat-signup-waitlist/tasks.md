@@ -141,6 +141,7 @@ time spent, the `curl` timings, AI usage notes placeholder. Out of scope: E2E te
 
 ## Change log
 
+- 2026-12-18: run, user approved: T5 concurrency review found three races (late give-back after a failed sign-up, undo-by-INCR after a failed cancel COMMIT, missing counter key oversell). Design D2, D3, D4, D7 and Concurrency updated (give-back hands the seat to the first waitlisted person, delete the counter key when a change cannot be confirmed, take script returns -2 for a missing key). T5 fix round also owns `src/repository/redis/seatCounter.ts`, the `tryTake` doc in `src/usecase/ports.ts` and the counter test in `tests/integration/redis.test.ts`; T5 gets one more integration test for the give-back race (6 instead of 5). Requirements unchanged.
 - 2026-12-18: run: T3 scripts are `.mjs` (ESLint cannot parse `scripts/*.ts`), owned-files list updated.
 - 2026-12-18: run: `pg` and `ioredis` added to the epic branch by the orchestrator (T1 omitted them and T3 and T4 do not own package.json). Task branches now get a PR into the epic branch, merged once clean (user request).
 - 2026-12-18: first draft, then spec-review rounds 1 to 3 (read use cases folded into T2, React split

@@ -93,12 +93,18 @@ sequenceDiagram
   A->>P: POST /api/events/:id/signups
   P->>U: signUp(eventId, name, email)
   U->>R: read event and capacity (404 if unknown)
-  U->>C: take script on seats:{eventId}:taken with capacity (D7 rebuild first if the key is missing)
-  C-->>U: n (the seat was taken, n <= capacity)
-  Note over U,C: Redis unreachable, 503 and nothing written
+  U->>C: take script on seats:{eventId}:taken with capacity
+  C-->>U: n (the seat was taken, n <= capacity) or -2 (key missing, D7 rebuild then retry)
+  Note over U,C: Redis unreachable, 503 and nothing written. If the give-back itself fails, DEL the counter key so the next request rebuilds it from Postgres.
   U->>R: BEGIN, insert attendee confirmed, COMMIT
   alt insert or COMMIT fails (duplicate email or error)
-    U->>C: DECR seats:{eventId}:taken
+    U->>R: BEGIN, SELECT event FOR UPDATE (give the seat back under the lock)
+    alt waitlist not empty
+      U->>R: promote earliest waitlisted, waitlist_count - 1 (counter unchanged)
+    else waitlist empty
+      U->>C: DECR seats:{eventId}:taken (no-op if the key is missing)
+    end
+    U->>R: COMMIT
     U-->>P: 409 or error
     P-->>A: 409 or 500
   else committed
@@ -121,7 +127,7 @@ sequenceDiagram
   P->>U: signUp(eventId, name, email)
   U->>R: read event and capacity (404 if unknown)
   U->>C: take script on seats counter with capacity
-  C-->>U: -1 (full, the counter is not changed)
+  C-->>U: -1 (full, the counter is not changed) or -2 (key missing, D7 rebuild then retry)
   U->>R: BEGIN, SELECT event FOR UPDATE
   U->>C: take script again under the lock
   alt a seat was freed meanwhile (n <= capacity)
@@ -132,7 +138,7 @@ sequenceDiagram
   U->>C: DEL evt:{eventId}:summary, PUBLISH evt:{eventId}:updates
   U-->>P: confirmed or waitlisted position
   P-->>A: 201
-  Note over U,C: Redis failure under the lock rolls back and returns 503. Duplicate email or a failed insert, DECR if a seat was taken, then 409 or 500.
+  Note over U,C: Redis failure under the lock rolls back and returns 503. Duplicate email or a failed insert after a seat was taken: give the seat back under the lock as in D2, then 409 or 500.
 ```
 
 ### D4 — Cancel and promote
@@ -147,19 +153,18 @@ sequenceDiagram
   A->>P: POST /api/events/:id/signups/:attendeeId/cancel with email
   P->>U: cancel(eventId, attendeeId, email)
   U->>R: find attendee by id, event and lower(email) (404 if no match)
-  U->>C: EXISTS seats counter (D7 rebuild if missing)
   U->>R: BEGIN, SELECT event FOR UPDATE, mark attendee cancelled
   alt attendee was confirmed and waitlist not empty
     U->>R: promote earliest waitlisted (ORDER BY seq LIMIT 1), waitlist_count - 1
     Note over U,C: counter unchanged, the freed seat is handed over so a new sign-up cannot take it
   else attendee was confirmed and waitlist empty
-    U->>C: DECR seats counter (inside the lock, after the row update)
+    U->>C: DECR seats counter (inside the lock, after the row update, no-op if the key is missing)
   else attendee was waitlisted
     U->>R: waitlist_count - 1
     Note over U: no promotion, no counter change
   end
   U->>R: COMMIT
-  Note over U,C: if COMMIT fails after the DECR, INCR to undo it
+  Note over U,C: if COMMIT fails after the DECR, DEL the counter key so the next request rebuilds it from Postgres (an INCR could push the counter above the capacity)
   U->>C: DEL evt:{eventId}:summary, PUBLISH evt:{eventId}:updates
   U-->>P: promoted id or null
   P-->>A: 200
@@ -221,13 +226,13 @@ sequenceDiagram
   participant U as Usecase SignUp / CancelSignUp
   participant C as Redis adapter
   participant R as Repository (pg)
-  U->>C: EXISTS seats counter
-  alt key missing
+  U->>C: take script returned -2 (key missing)
+  alt key still missing
     U->>R: BEGIN, SELECT event FOR UPDATE, count confirmed
     U->>C: SET counter = count NX
     U->>R: COMMIT
   end
-  U->>C: continue with INCR (D2, D3)
+  U->>C: retry the take script (D2, D3)
 ```
 
 ## Failure and edge cases
@@ -252,6 +257,6 @@ capacity. The slow paths
 (waitlist join, cancel, promotion, counter rebuild) take the event row lock in Postgres, so they are
 serialized per event. A freed seat with a non-empty waitlist is handed to the first waitlisted
 person inside the same transaction, keeping the counter unchanged. Duplicate email is a unique
-index, not an application check. Cache invalidation and SSE publish run after commit. Isolation is
+index, not an application check. A sign-up that fails after taking a seat gives it back under the same lock: it hands the seat to the first waitlisted person when there is a waitlist, so a free seat never sits next to a waiting person. The take script returns -2 when the counter key is missing, and the use case rebuilds it from Postgres under the lock and retries, so a lost key cannot oversell. When a counter change cannot be confirmed (COMMIT or give-back failure) the counter key is deleted so the next request rebuilds it from Postgres, instead of guessing with an undo. Cache invalidation and SSE publish run after commit. Isolation is
 `READ COMMITTED`, and the lock and the constraint prevent the races. Reviewed by
 `concurrency-reviewer`.
