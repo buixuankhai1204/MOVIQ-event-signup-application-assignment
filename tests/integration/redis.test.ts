@@ -39,10 +39,11 @@ describe("redis adapters", () => {
     });
     dead.on("error", () => {});
     const errors: unknown[] = [];
+    const key = `evt:${randomUUID()}:summary`;
     const cache = new RedisReadCache(dead, (e) => errors.push(e));
-    expect(await cache.get("evt:x:summary")).toBeNull();
-    await expect(cache.set("evt:x:summary", "{}", 15)).resolves.toBeUndefined();
-    await expect(cache.del("evt:x:summary")).resolves.toBeUndefined();
+    expect(await cache.get(key)).toBeNull();
+    await expect(cache.set(key, "{}", 15)).resolves.toBeUndefined();
+    await expect(cache.del(key)).resolves.toBeUndefined();
     expect(errors.length).toBe(3);
     dead.disconnect();
   });
