@@ -1,7 +1,7 @@
 import { parseListedStatus } from "../domain/attendee.js";
 import { seatsLeft, type Event } from "../domain/event.js";
 import { NotFoundError } from "../domain/errors.js";
-import { validatePage } from "../domain/search.js";
+import { ATTENDEE_DEFAULT_LIMIT, validatePage } from "../domain/search.js";
 import {
   summaryCacheKey,
   type AttendeeRepository,
@@ -14,7 +14,7 @@ import type { Attendee } from "../domain/attendee.js";
 export const CACHE_TIMEOUT_MS = 100;
 export const SUMMARY_TTL_SECONDS = 15;
 export const SUMMARY_TTL_JITTER_SECONDS = 5;
-export const FIRST_PAGE_SIZE = 20;
+export const FIRST_PAGE_SIZE = ATTENDEE_DEFAULT_LIMIT;
 
 export interface EventSummary {
   id: string;

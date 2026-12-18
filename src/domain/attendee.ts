@@ -24,8 +24,8 @@ const EMAIL_SHAPE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 export function validateSignUp(input: { name: unknown; email: unknown }): ValidSignUp {
   const errors: Record<string, string> = {};
   const name = typeof input.name === "string" ? input.name.trim() : "";
-  const email = typeof input.email === "string" ? input.email.trim() : "";
-  if (name.length === 0 || name.length > 200) errors.name = "name must be 1 to 200 characters";
+  const email = typeof input.email === "string" ? input.email.trim().toLowerCase() : "";
+  if (name.length === 0 || name.length > 100) errors.name = "name must be 1 to 100 characters";
   if (email.length > 254 || !EMAIL_SHAPE.test(email)) errors.email = "email must be a valid address";
   if (Object.keys(errors).length > 0) throw new ValidationError(errors);
   return { name, email };

@@ -4,8 +4,10 @@ import { parseDate } from "./event.js";
 export const EVENT_STATES = ["upcoming", "past", "full"] as const;
 export type EventState = (typeof EVENT_STATES)[number];
 
-export const DEFAULT_PAGE_SIZE = 20;
-export const MAX_PAGE_SIZE = 100;
+export const SEARCH_DEFAULT_LIMIT = 20;
+export const SEARCH_MAX_LIMIT = 50;
+export const ATTENDEE_DEFAULT_LIMIT = 50;
+export const ATTENDEE_MAX_LIMIT = 100;
 
 export interface SearchInput {
   q?: unknown;
@@ -30,12 +32,17 @@ export interface PageInput {
   cursor?: unknown;
 }
 
-export function parseLimit(value: unknown, errors: Record<string, string>): number {
-  if (value === undefined || value === "") return DEFAULT_PAGE_SIZE;
+export function parseLimit(
+  value: unknown,
+  errors: Record<string, string>,
+  defaultLimit: number,
+  maxLimit: number,
+): number {
+  if (value === undefined || value === "") return defaultLimit;
   const n = typeof value === "string" ? Number(value) : value;
-  if (typeof n !== "number" || !Number.isInteger(n) || n < 1 || n > MAX_PAGE_SIZE) {
-    errors.limit = `limit must be a whole number from 1 to ${String(MAX_PAGE_SIZE)}`;
-    return DEFAULT_PAGE_SIZE;
+  if (typeof n !== "number" || !Number.isInteger(n) || n < 1 || n > maxLimit) {
+    errors.limit = `limit must be a whole number from 1 to ${String(maxLimit)}`;
+    return defaultLimit;
   }
   return n;
 }
@@ -51,7 +58,7 @@ export function parseCursor(value: unknown, errors: Record<string, string>): str
 
 export function validatePage(input: PageInput): { limit: number; cursor?: string } {
   const errors: Record<string, string> = {};
-  const limit = parseLimit(input.limit, errors);
+  const limit = parseLimit(input.limit, errors, ATTENDEE_DEFAULT_LIMIT, ATTENDEE_MAX_LIMIT);
   const cursor = parseCursor(input.cursor, errors);
   if (Object.keys(errors).length > 0) throw new ValidationError(errors);
   return cursor === undefined ? { limit } : { limit, cursor };
@@ -59,7 +66,7 @@ export function validatePage(input: PageInput): { limit: number; cursor?: string
 
 export function validateSearch(input: SearchInput): SearchFilters {
   const errors: Record<string, string> = {};
-  const filters: SearchFilters = { limit: parseLimit(input.limit, errors) };
+  const filters: SearchFilters = { limit: parseLimit(input.limit, errors, SEARCH_DEFAULT_LIMIT, SEARCH_MAX_LIMIT) };
 
   if (input.q !== undefined && input.q !== "") {
     if (typeof input.q !== "string" || input.q.length > 100) errors.q = "q must be at most 100 characters";

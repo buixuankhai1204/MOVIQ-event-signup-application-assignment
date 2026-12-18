@@ -2,7 +2,7 @@ import { ValidationError } from "./errors.js";
 
 export const MIN_CAPACITY = 1;
 export const MAX_CAPACITY = 100_000;
-export const MAX_TITLE_LENGTH = 200;
+export const MAX_TITLE_LENGTH = 150;
 
 export interface Event {
   id: string;
@@ -58,9 +58,11 @@ export function validateNewEvent(input: NewEventInput, now: Date): ValidNewEvent
   return { title, startsAt: startsAt as Date, capacity: capacity as number };
 }
 
+const HAS_OFFSET = /(Z|[+-]\d{2}:?\d{2})$/i;
+
 export function parseDate(value: unknown): Date | null {
   if (value instanceof Date) return Number.isNaN(value.getTime()) ? null : value;
-  if (typeof value !== "string" || value.length === 0) return null;
+  if (typeof value !== "string" || !HAS_OFFSET.test(value)) return null;
   const date = new Date(value);
   return Number.isNaN(date.getTime()) ? null : date;
 }

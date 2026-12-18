@@ -32,6 +32,10 @@ export interface WaitlistedAttendee extends Attendee {
 }
 
 export interface AttendeeRepository {
+  /**
+   * Inserts the attendee; the database assigns seq. A duplicate (event_id, lower(email)),
+   * cancelled rows included, must throw DuplicateEmailError.
+   */
   insert(attendee: Attendee): Promise<void>;
   findByIdAndEmail(eventId: string, attendeeId: string, email: string): Promise<Attendee | null>;
   countConfirmed(eventId: string): Promise<number>;
