@@ -1,3 +1,4 @@
+import process from "node:process";
 import { createPool, requireDatabaseUrl, runMigrations } from "../src/repository/pg/index.ts";
 
 const pool = createPool(requireDatabaseUrl());
