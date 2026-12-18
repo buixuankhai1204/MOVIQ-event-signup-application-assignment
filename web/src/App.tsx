@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import "./pages/EventList.css";
 import { AdminCreateEvent } from "./pages/AdminCreateEvent";
 import { EventList } from "./pages/EventList";
+import { EventPage } from "./pages/EventPage";
 
 export type Route =
   | { name: "list" }
@@ -45,8 +46,7 @@ export function App() {
       <main>
         {route.name === "list" && <EventList />}
         {route.name === "admin" && <AdminCreateEvent />}
-        {/* T8: replace this placeholder with the event page for route.name === "event" */}
-        {route.name === "event" && <p>Event page coming</p>}
+        {route.name === "event" && <EventPage key={route.id} id={route.id} />}
         {route.name === "notFound" && <p>Page not found.</p>}
       </main>
     </>
