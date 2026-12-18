@@ -22,8 +22,6 @@ import { Skeleton } from "../components/Skeleton";
 import { AttendeeList } from "./AttendeeList";
 import { SignUpResultMessage } from "./EventPageParts";
 
-const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-
 interface FormErrors {
   name?: string;
   email?: string;
@@ -32,7 +30,8 @@ interface FormErrors {
 function validateForm(name: string, email: string): FormErrors {
   const errors: FormErrors = {};
   if (name.trim().length === 0) errors.name = "Enter your name.";
-  if (!EMAIL_PATTERN.test(email.trim())) errors.email = "Enter a valid email address.";
+  const trimmedEmail = email.trim();
+  if (trimmedEmail.length === 0 || !trimmedEmail.includes("@")) errors.email = "Enter your email address.";
   return errors;
 }
 
@@ -80,6 +79,7 @@ export function EventPage({ id }: { id: string }) {
   const [liveMessage, setLiveMessage] = useState("");
 
   const latest = useRef(0);
+  const announceNext = useRef(false);
 
   const refresh = useCallback(async () => {
     const ticket = ++latest.current;
@@ -91,6 +91,10 @@ export function EventPage({ id }: { id: string }) {
       ]);
       if (ticket !== latest.current) return;
       setSummary(s);
+      if (announceNext.current) {
+        announceNext.current = false;
+        setLiveMessage(`Seats updated: ${String(s.seatsLeft)} seats left, ${String(s.waitlistLength)} on the waitlist`);
+      }
       setConfirmed(c);
       setWaitlist(w);
       setLoadError(null);
@@ -114,7 +118,7 @@ export function EventPage({ id }: { id: string }) {
   }, [id, refresh]);
 
   useEventStream(id, () => {
-    setLiveMessage("Seats updated");
+    announceNext.current = true;
     void refresh();
   });
 
@@ -210,52 +214,33 @@ export function EventPage({ id }: { id: string }) {
       {loadError !== null && <Banner tone="error" role="alert">{loadError}</Banner>}
 
       <div className="grid gap-6 lg:grid-cols-[1fr_24rem] lg:items-start">
-        <div className="space-y-6">
-          <Card>
-            <div className="flex flex-wrap items-start justify-between gap-3">
-              <h1 className="text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl">{summary.title}</h1>
-              {soldOut && <Badge tone="amber">Full</Badge>}
-            </div>
-            <div className="mt-4 flex flex-wrap gap-x-6 gap-y-2 text-sm text-slate-700">
-              <p className="flex items-center gap-2">
-                <CalendarIcon className="h-5 w-5 text-slate-500" />
-                <span>{new Date(summary.startsAt).toLocaleString()}</span>
-              </p>
-              <p className="flex items-center gap-2">
-                <UsersIcon className="h-5 w-5 text-slate-500" />
-                <span>Capacity {summary.capacity}</span>
-              </p>
-            </div>
-            <div className="mt-6">
-              <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2">
-                <p className="text-sm font-semibold text-slate-900">
-                  {summary.seatsLeft} of {summary.capacity} seats left
-                </p>
-                <p className="text-sm text-slate-600">Waitlist {summary.waitlistLength}</p>
-              </div>
-              <ProgressBar value={summary.seatsLeft} max={summary.capacity} label="Seats left" />
-            </div>
-          </Card>
-
-          <div className="grid gap-6 md:grid-cols-2">
-            <AttendeeList
-              title="Confirmed"
-              items={confirmed.items}
-              nextCursor={confirmed.nextCursor}
-              showPosition={false}
-              onMore={() => { void loadMore("confirmed"); }}
-            />
-            <AttendeeList
-              title="Waitlist"
-              items={waitlist.items}
-              nextCursor={waitlist.nextCursor}
-              showPosition
-              onMore={() => { void loadMore("waitlisted"); }}
-            />
+        <Card className="lg:col-start-1 lg:row-start-1">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <h1 className="text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl">{summary.title}</h1>
+            {soldOut && <Badge tone="amber">Full</Badge>}
           </div>
-        </div>
+          <div className="mt-4 flex flex-wrap gap-x-6 gap-y-2 text-sm text-slate-700">
+            <p className="flex items-center gap-2">
+              <CalendarIcon className="h-5 w-5 text-slate-500" />
+              <span>{new Date(summary.startsAt).toLocaleString()}</span>
+            </p>
+            <p className="flex items-center gap-2">
+              <UsersIcon className="h-5 w-5 text-slate-500" />
+              <span>Capacity {summary.capacity}</span>
+            </p>
+          </div>
+          <div className="mt-6">
+            <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2">
+              <p className="text-sm font-semibold text-slate-900">
+                {summary.seatsLeft} of {summary.capacity} seats left
+              </p>
+              <p className="text-sm text-slate-600">Waitlist {summary.waitlistLength}</p>
+            </div>
+            <ProgressBar value={summary.seatsLeft} max={summary.capacity} label="Seats left" />
+          </div>
+        </Card>
 
-        <Card className="lg:sticky lg:top-24">
+        <Card className="lg:sticky lg:top-24 lg:col-start-2 lg:row-span-2 lg:row-start-1">
           <h2 className="text-lg font-semibold text-slate-900">Sign up</h2>
           <p className="mt-1 text-sm text-slate-600">
             {soldOut ? "This event is full. You can join the waitlist." : "Reserve your seat in a few seconds."}
@@ -307,6 +292,23 @@ export function EventPage({ id }: { id: string }) {
             )}
           </div>
         </Card>
+
+        <div className="grid gap-6 md:grid-cols-2 lg:col-start-1 lg:row-start-2">
+          <AttendeeList
+            title="Confirmed"
+            items={confirmed.items}
+            nextCursor={confirmed.nextCursor}
+            showPosition={false}
+            onMore={() => { void loadMore("confirmed"); }}
+          />
+          <AttendeeList
+            title="Waitlist"
+            items={waitlist.items}
+            nextCursor={waitlist.nextCursor}
+            showPosition
+            onMore={() => { void loadMore("waitlisted"); }}
+          />
+        </div>
       </div>
     </div>
   );

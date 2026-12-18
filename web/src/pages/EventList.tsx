@@ -199,7 +199,7 @@ export function EventList() {
       {!loading && items.length > 0 && (
         <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {items.map((event) => (
-            <li key={event.id} className="group relative rounded-2xl bg-white p-5 shadow-sm ring-1 ring-slate-200 transition hover:-translate-y-0.5 hover:shadow-md hover:ring-indigo-300 focus-within:ring-2 focus-within:ring-indigo-600 motion-reduce:transform-none">
+            <li key={event.id} className="group relative rounded-2xl bg-white p-5 shadow-sm ring-1 ring-slate-200 transition hover:-translate-y-0.5 hover:shadow-md hover:ring-indigo-300 has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-indigo-600 motion-reduce:transform-none">
               <div className="flex items-start justify-between gap-3">
                 <h2 className="text-lg font-semibold leading-snug text-slate-900">
                   <a
