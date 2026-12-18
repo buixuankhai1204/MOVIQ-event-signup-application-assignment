@@ -140,6 +140,15 @@ Q5 waitlist in Postgres; Q6 date-range filter included.
 
 None. Q1 to Q6 are answered (see Design assumptions).
 
+## Next epic (planned by the author, not part of this epic)
+
+These stay out of scope here and are recorded in the README under "Not done and next steps":
+
+- A password for an event (private events).
+- Authentication: accounts and login for organisers and attendees, replacing the shared admin token and the email-as-identity rule.
+- Email after a successful sign-up and after a promotion, sent through an outbox or queue after commit and outside the event lock.
+- Redis hardening (replication or Sentinel, persistence, authentication) and a counter reconciliation job. The trade-off of using Redis as the admission gate (a single point of failure and trust, two stores that can disagree, more to run) is written up in the README under "Key decisions and trade-offs".
+
 ## Review log
 
 - 2026-12-18: first draft, then spec-review rounds 1 to 3.
@@ -150,3 +159,4 @@ None. Q1 to Q6 are answered (see Design assumptions).
 - 2026-12-18: spec review found an inflation race in the INCR-then-DECR gate: replaced by a conditional atomic increment (Lua script).
 - 2026-12-18: run, user request in chat: Tailwind UI for all pages (T9) and a four-container Docker setup with a one-command run (T10, adds R23 and A16). The epic goes back to `running` until T9 and T10 merge, and exceeds the 8-task cap on the user's explicit request.
 - 2026-12-18: run finished: all tasks T1 to T10 merged into the epic branch through their own PRs. Wording fixes after the epic review: R21 and A6 (cancel needs Redis only when it frees a seat), README A6 and A11 (the seat decision is a Lua script, not a plain INCR).
+- 2026-12-18: README now has the five sections the brief asks for (run, assumptions, decisions and trade-offs including the Redis cost, not done and next steps, time spent as an author TODO) and the planned features are recorded above. No further verification was run on this docs-only change, on the user's instruction.

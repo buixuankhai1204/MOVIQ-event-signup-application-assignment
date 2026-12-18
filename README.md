@@ -2,6 +2,15 @@
 
 Seats is a small web app for entertainment events such as fan meetings and small concerts. An admin creates an event with one total capacity. Visitors search events, open an event page and sign up with a name and an email. The first sign-ups are confirmed. After the event is full, people join a waitlist. When a confirmed attendee cancels, the first person on the waitlist takes the seat in the same operation. The event page updates live. There is no payment, no seat choice and no area choice.
 
+## What is in this README
+
+- [How to set up and run the app](#run-the-whole-app-with-one-command): one command with Docker, plus the development setup.
+- [The assumptions I made](#assumptions)
+- [Key decisions and trade-offs, and why](#key-decisions-and-trade-offs): including why Redis sits in front of the database and what that costs.
+- [What is not done, and what I would do next](#not-done-and-next-steps)
+- [Roughly how long I spent](#time-spent)
+- [AI usage notes](#ai-usage-notes) and the Part 1 answers (linked at the bottom).
+
 ## Run the whole app with one command
 
 Requirements: Docker (with Compose). Nothing else.
@@ -118,6 +127,20 @@ Design assumptions:
 - 503 when Redis is down for sign-up and for a cancel that frees a seat: refusing is safer than overselling.
 - Tests: the sign-up and waitlist logic has unit tests, and a few integration tests cover what unit tests cannot. There is no E2E suite: the UI is thin and the risk is in the seat logic.
 
+### Why Redis for the seat counter instead of only the database
+
+What I chose: the seat decision is one atomic Redis Lua script. Postgres stays the source of truth (the confirmed rows, the unique email index and the waitlist order), and the Redis counter is rebuilt from it when it is missing.
+
+Why: with Postgres only, every sign-up for one event has to take a lock on that event (or run a counted insert), so a rush for 10,000 to 100,000 seats serializes on a single row and slow lock waiters pile up on the connection pool. Redis decides in one O(1) round trip without touching the database, rejects overflow sign-ups cheaply, and the same service gives me the read cache and the pub/sub for live updates. That fits the brief's assumptions: read heavy, high consistency under bursts, near-realtime updates, room to grow to 100,000 seats.
+
+What it costs:
+
+- **A single point of failure, and a single point of trust.** Every admission decision goes through one Redis. When it is down, sign-up and seat-freeing cancels return 503 (fail closed, so seats are never oversold) and the database alone cannot take sign-ups in this design. One Redis instance can also lose data on a crash. Replication with failover (Sentinel or a cluster), persistence (AOF) and authentication are future work.
+- **Two stores that can disagree.** The counter and the confirmed rows can drift apart after a crash, a lost reply or a failed commit. I handle it with compensation under the event lock, deleting the counter key whenever an outcome is unknown, and a rebuild from Postgres, but small windows remain (assumption A13) and there is no reconciliation job yet. The concurrency logic is harder to reason about than a plain row lock: it needed several review rounds to get right.
+- **More to run and maintain.** One more service to deploy, monitor, size, upgrade and secure, more failure modes to test, and key, TTL and invalidation rules to keep correct.
+
+When Postgres alone would be the better choice: small events (hundreds of seats) and low traffic. It is simpler, has one source of truth and cannot diverge. I accepted the cost of Redis because the brief asks for large events and bursts, and I kept Postgres authoritative (the unique index stops a double sign-up whatever Redis says, and the counter can always be rebuilt).
+
 ## Tests and why
 
 - Unit tests on sign-up, cancel, create and read use cases protect the oversell and promotion-order rules (R4 to R9) quickly and without infrastructure.
@@ -137,9 +160,16 @@ Design assumptions:
 - Search is prefix full-text only.
 - Next: a reconciliation job, rate limiting, security headers, a load test, and a browser-level test.
 
+Planned features (the author will add these):
+
+- **A password for an event.** A private event that needs a password to open the page or to sign up. It needs a hashed password per event, a check in the sign-up and attendee routes, and a way for the admin to set it when creating the event.
+- **Authentication.** Real accounts and login for organisers and attendees, replacing the shared admin token and the email-as-identity rule, with per-organiser ownership of events and a safer way to cancel than id plus email.
+- **Email after a successful sign-up (and after a promotion).** Send a confirmation or "you got a seat" email. It should go through an outbox or a queue so it is sent after the commit and outside the event lock, with retries. The after-commit hook that already publishes the live update is the natural place to hang it.
+- **Redis hardening** as described above: replication or Sentinel, persistence, authentication, and a reconciliation job that compares the counter with the confirmed rows.
+
 ## Time spent
 
-TODO: the author fills this in with their own words.
+TODO: the author writes here, in their own words, roughly how long they actually spent (the brief asks for this).
 
 ## AI usage notes
 
