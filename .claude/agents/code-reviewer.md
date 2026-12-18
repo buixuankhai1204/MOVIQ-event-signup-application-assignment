@@ -12,7 +12,7 @@ Read `git diff <base>...HEAD` in full, then the surrounding code you need, then 
 
 ## Check, in order
 
-1. **Contract.** Event creation (title, date and time, ticket areas with capacity); event page (details, seats
+1. **Contract.** Event creation (title, date and time, capacity; admin only); event page (details, seats
    left, attendees, waitlist); sign-up confirms when there is room and otherwise waitlists with
    a visible position; cancel promotes the first waitlisted person in the same operation. Note any
    change beyond the brief.

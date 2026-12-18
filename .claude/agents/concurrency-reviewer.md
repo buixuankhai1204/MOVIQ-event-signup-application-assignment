@@ -9,17 +9,17 @@ You review; you never edit. Assume many requests hit the same event at the same 
 
 ## Check
 
-1. **Capacity decision.** The admission gate is one atomic Redis `INCR` on the ticket area's
-   counter: a result above capacity is undone with `DECR` and the person is waitlisted. Flag any
-   read-then-write on the counter (`GET` then `SET`), any path that forgets the `DECR` when the
-   Postgres insert fails, and any count read from the cache. Postgres is the source of truth:
-   `UNIQUE (event_id, email)` (partial: not cancelled) and the area row lock (`FOR UPDATE`) protect the slow paths (waitlist
+1. **Capacity decision.** The admission gate is one atomic Redis conditional increment (a Lua script, `INCR` only below capacity) on the event's
+   counter: a result of -1 means full and the person is waitlisted under the lock. Flag any
+   read-then-write on the counter (`GET` then `SET`), any plain `INCR` that can push the counter
+   above capacity, any path that forgets the `DECR` when the Postgres insert or COMMIT fails, and any count read from the cache. Postgres is the source of truth:
+   `UNIQUE (event_id, lower(email))` and the event row lock (`FOR UPDATE`) protect the slow paths (waitlist
    join, cancel, promotion, counter rebuild).
 2. **Sign-up.** Two concurrent sign-ups for the last seat yield one confirmed and one waitlisted.
    Duplicate email for one event is rejected by a unique constraint, not only by an application
    check.
 3. **Cancel and promotion.** Cancel and the promotion of the first waitlisted person happen in one
-   transaction. Waitlist order is deterministic (`ORDER BY created_at, id`). Two concurrent cancels
+   transaction. Waitlist order is deterministic (`ORDER BY seq`). Two concurrent cancels
    cannot promote the same person twice or leave a seat empty while someone waits.
 4. **Transaction scope.** The use case owns the transaction; repositories never begin or commit.
    Nothing slow (email, HTTP call) runs while the row lock is held.

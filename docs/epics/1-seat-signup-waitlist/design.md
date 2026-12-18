@@ -8,9 +8,11 @@
 - Frontend: React + TypeScript under `web/`, calling the HTTP API and one SSE stream.
 - Data: Postgres through the `pg` driver (source of truth). Schema changes are numbered SQL files
   in `db/migrations/`.
-- Redis (`ioredis`, behind ports in `src/usecase/ports.ts`; adapters in `src/repository/`):
-  seat counter per ticket area, cached reads, pub/sub for SSE.
+- Redis (`ioredis`, behind ports in `src/usecase/ports.ts`, adapters in `src/repository/redis/`):
+  seat counter per event, cached reads, pub/sub for SSE.
 - Realtime: SSE from the API to React (`text/event-stream`).
+- Admin: one shared token in the `ADMIN_TOKEN` environment variable, checked in the presentation
+  layer with a constant-time compare. No user accounts.
 
 ```mermaid
 flowchart LR
@@ -25,53 +27,57 @@ flowchart LR
 
 | Table | Columns (key ones) | Constraints and indexes |
 |---|---|---|
-| events | id uuid, title text, starts_at timestamptz, created_at timestamptz | index `(starts_at, id)`; index `(lower(title) text_pattern_ops, starts_at)` for prefix search |
-| ticket_areas | id uuid, event_id uuid → events, name text, capacity int | `CHECK (capacity BETWEEN 1 AND 100000)`, `UNIQUE (event_id, name)`, index `(event_id)` |
-| attendees | id uuid, event_id uuid, area_id uuid → ticket_areas, name text, email text, status text (`confirmed`, `waitlisted`, `cancelled`), seq bigint identity, created_at timestamptz | partial `UNIQUE (event_id, lower(email)) WHERE status <> 'cancelled'`; index `(area_id, status, seq)`; index `(event_id, status, seq)` |
+| events | id uuid, title text, starts_at timestamptz, capacity int, waitlist_count int, title_tsv tsvector (generated from `to_tsvector('simple', title)`), created_at timestamptz | `CHECK (capacity BETWEEN 1 AND 100000)`, `CHECK (waitlist_count >= 0)`, GIN index on `title_tsv`, index `(starts_at, id)` |
+| attendees | id uuid, event_id uuid → events, name text, email text, status text (`confirmed`, `waitlisted`, `cancelled`), seq bigint identity, created_at timestamptz | `UNIQUE (event_id, lower(email))` (cancelled rows count, so a cancelled person cannot sign up again), index `(event_id, status, seq)` |
 
-`seq` gives a deterministic waitlist order. Position = number of waitlisted rows in the area with a
-smaller `seq`, plus 1.
+`seq` gives a deterministic waitlist order. Position = number of waitlisted rows in the event with a
+smaller `seq`, plus 1. `waitlist_count` changes only inside the event row lock, on waitlist join,
+promotion and waitlisted cancel, and drives the `full` search state and the waitlist length.
 
 Redis keys (the `{eventId}` hash tag keeps one event's keys on one cluster slot later):
 
 | Key | Value | Notes |
 |---|---|---|
-| `seats:{eventId}:<areaId>:taken` | integer = confirmed count | no TTL; rebuilt from Postgres when missing |
-| `evt:{eventId}:summary` | JSON, no personal data | TTL 60 s + jitter; deleted after commit |
-| `events:list:<hash of q+cursor+limit>` | JSON page | TTL 30 s + jitter; short TTL, no per-event invalidation |
+| `seats:{eventId}:taken` | integer = confirmed count, never above capacity | no TTL, rebuilt from Postgres when missing, changed only by the take script and `DECR` |
+| `evt:{eventId}:summary` | JSON, no personal data | TTL 15 s + jitter, deleted after commit |
+| `events:search:<hash of q, state, from, to, cursor, limit>` | JSON page | TTL 30 s + jitter, not invalidated |
 | channel `evt:{eventId}:updates` | JSON counts | published after commit |
 
 ## Routes
 
 | Method | Path | Request | Success | Errors | Requirements |
 |---|---|---|---|---|---|
-| POST | /api/events | title, starts_at, areas[{name, capacity}] | 201 event with areas | 400 validation | R1 |
-| GET | /api/events | query `q`, `limit`, `cursor` | 200 `{items, nextCursor}` | 400 | R2, R12, R15 |
-| GET | /api/events/:id | — | 200 event, areas with seats_left and waitlist_length | 404 | R3, R12, R15 |
-| GET | /api/events/:id/attendees | query `area`, `status` (confirmed or waitlisted), `limit`, `cursor` | 200 `{items (with position for waitlist), nextCursor}` | 400, 404 | R3 |
-| POST | /api/events/:id/signups | areaId, name, email | 201 `{attendeeId, status: confirmed}` or `{attendeeId, status: waitlisted, position}` | 400, 404, 409 duplicate email, 503 Redis down | R4, R5, R6, R7, R13, R14, R18 |
-| DELETE | /api/events/:id/signups/:attendeeId | — | 200 `{promoted: attendeeId or null}` | 404, 503 | R8, R9, R10, R16, R18 |
-| GET | /api/events/:id/stream | — | 200 SSE `seats` events with counts | 404 | R11, R17 |
+| POST | /api/events | header `X-Admin-Token`, body title, starts_at, capacity | 201 event | 400 validation, 401 missing or wrong token | R1, R22 |
+| GET | /api/events | query `q`, `state`, `from`, `to`, `limit`, `cursor` | 200 `{items, nextCursor}` | 400 | R2, R13, R16 |
+| GET | /api/events/:id | — | 200 event with seats_left and waitlist_length | 404 | R3, R13, R16 |
+| GET | /api/events/:id/attendees | query `status` (confirmed or waitlisted), `limit`, `cursor` | 200 `{items (with position for waitlist), nextCursor}` | 400, 404 | R3, R11 |
+| POST | /api/events/:id/signups | name, email | 201 `{attendeeId, status: confirmed}` or `{attendeeId, status: waitlisted, position}` | 400, 404, 409 duplicate email, 503 Redis down | R4, R5, R6, R7, R14, R15, R18, R21 |
+| POST | /api/events/:id/signups/:attendeeId/cancel | email | 200 `{promoted: attendeeId or null}` | 404 unknown id or email mismatch, 503 | R8, R9, R10, R11, R18, R20, R21 |
+| GET | /api/events/:id/stream | — | 200 SSE `seats` events with counts | 404 | R12, R17 |
+
+Cancel is a `POST` with a body because it needs the email next to the id, and `DELETE` bodies are
+not reliable through proxies.
 
 ## Flows
 
-### D1 — Create event
+### D1 — Create event (admin)
 
 ```mermaid
 sequenceDiagram
-  participant O as Organizer (React)
+  participant O as Admin (React)
   participant P as Presentation (Express)
   participant U as Usecase CreateEvent
   participant R as Repository (pg)
   participant C as Redis adapter
-  O->>P: POST /api/events
+  O->>P: POST /api/events with X-Admin-Token
+  P->>P: check admin token (401 if missing or wrong)
   P->>U: createEvent(input)
   U->>U: validate (domain rules)
-  U->>R: BEGIN, insert event and areas, COMMIT
-  U->>C: SET seats:{eventId}:<areaId>:taken 0 for each area (NX)
+  U->>R: BEGIN, insert event, COMMIT
+  U->>C: SET seats:{eventId}:taken 0 NX
   U-->>P: event
   P-->>O: 201 event
-  Note over U,C: a failed counter SET is logged and ignored: D7 rebuilds the counter lazily
+  Note over U,C: a failed counter SET is logged and ignored, D7 rebuilds it lazily
   Note over P,O: 400 on validation failure, nothing written
 ```
 
@@ -85,14 +91,14 @@ sequenceDiagram
   participant C as Redis adapter
   participant R as Repository (pg)
   A->>P: POST /api/events/:id/signups
-  P->>U: signUp(eventId, areaId, name, email)
-  U->>R: read area and capacity (404 if event or area unknown)
-  U->>C: INCR seats:{eventId}:<areaId>:taken (D7 rebuild first if key missing)
-  C-->>U: n (n <= capacity)
-  Note over U,C: Redis unreachable on INCR: 503, nothing written
+  P->>U: signUp(eventId, name, email)
+  U->>R: read event and capacity (404 if unknown)
+  U->>C: take script on seats:{eventId}:taken with capacity (D7 rebuild first if the key is missing)
+  C-->>U: n (the seat was taken, n <= capacity)
+  Note over U,C: Redis unreachable, 503 and nothing written
   U->>R: BEGIN, insert attendee confirmed, COMMIT
-  alt insert fails (duplicate email or error)
-    U->>C: DECR seats:{eventId}:<areaId>:taken
+  alt insert or COMMIT fails (duplicate email or error)
+    U->>C: DECR seats:{eventId}:taken
     U-->>P: 409 or error
     P-->>A: 409 or 500
   else committed
@@ -102,7 +108,7 @@ sequenceDiagram
   end
 ```
 
-### D3 — Sign up, area full (waitlist)
+### D3 — Sign up, event full (waitlist)
 
 ```mermaid
 sequenceDiagram
@@ -112,23 +118,21 @@ sequenceDiagram
   participant C as Redis adapter
   participant R as Repository (pg)
   A->>P: POST /api/events/:id/signups
-  P->>U: signUp(eventId, areaId, name, email)
-  U->>R: read area and capacity (404 if unknown)
-  U->>C: INCR seats counter
-  C-->>U: n (n > capacity)
-  U->>C: DECR (undo)
-  U->>R: BEGIN, SELECT area FOR UPDATE
-  U->>C: INCR again under the lock
+  P->>U: signUp(eventId, name, email)
+  U->>R: read event and capacity (404 if unknown)
+  U->>C: take script on seats counter with capacity
+  C-->>U: -1 (full, the counter is not changed)
+  U->>R: BEGIN, SELECT event FOR UPDATE
+  U->>C: take script again under the lock
   alt a seat was freed meanwhile (n <= capacity)
     U->>R: insert attendee confirmed, COMMIT
-  else still full
-    U->>C: DECR (undo)
-    U->>R: insert attendee waitlisted, compute position, COMMIT
+  else still full (-1)
+    U->>R: insert attendee waitlisted, waitlist_count + 1, compute position, COMMIT
   end
   U->>C: DEL evt:{eventId}:summary, PUBLISH evt:{eventId}:updates
   U-->>P: confirmed or waitlisted position
   P-->>A: 201
-  Note over U,C: Redis unreachable: 503, nothing written. Duplicate email: DECR if incremented, 409. Redis failure under the lock: roll back and return 503.
+  Note over U,C: Redis failure under the lock rolls back and returns 503. Duplicate email or a failed insert, DECR if a seat was taken, then 409 or 500.
 ```
 
 ### D4 — Cancel and promote
@@ -140,16 +144,18 @@ sequenceDiagram
   participant U as Usecase CancelSignUp
   participant R as Repository (pg)
   participant C as Redis adapter
-  A->>P: DELETE /api/events/:id/signups/:attendeeId
-  P->>U: cancel(eventId, attendeeId)
+  A->>P: POST /api/events/:id/signups/:attendeeId/cancel with email
+  P->>U: cancel(eventId, attendeeId, email)
+  U->>R: find attendee by id, event and lower(email) (404 if no match)
   U->>C: EXISTS seats counter (D7 rebuild if missing)
-  U->>R: BEGIN, SELECT area FOR UPDATE, mark attendee cancelled
+  U->>R: BEGIN, SELECT event FOR UPDATE, mark attendee cancelled
   alt attendee was confirmed and waitlist not empty
-    U->>R: promote earliest waitlisted (ORDER BY seq LIMIT 1) to confirmed
-    Note over U,C: counter unchanged: the freed seat is handed over, so a new sign-up cannot take it
+    U->>R: promote earliest waitlisted (ORDER BY seq LIMIT 1), waitlist_count - 1
+    Note over U,C: counter unchanged, the freed seat is handed over so a new sign-up cannot take it
   else attendee was confirmed and waitlist empty
     U->>C: DECR seats counter (inside the lock, after the row update)
   else attendee was waitlisted
+    U->>R: waitlist_count - 1
     Note over U: no promotion, no counter change
   end
   U->>R: COMMIT
@@ -157,33 +163,33 @@ sequenceDiagram
   U->>C: DEL evt:{eventId}:summary, PUBLISH evt:{eventId}:updates
   U-->>P: promoted id or null
   P-->>A: 200
-  Note over P,A: 404 unknown or already cancelled id. 503 when the DECR cannot reach Redis (transaction rolled back). The DECR stays inside the lock on purpose: if it ran after COMMIT, a waitlist join could see a full counter while a seat is free.
+  Note over P,A: 404 unknown id, wrong email or already cancelled. 503 when the DECR cannot reach Redis (transaction rolled back). The DECR stays inside the lock on purpose, after COMMIT a waitlist join could see a full counter while a seat is free.
 ```
 
-### D5 — Event list and event page (read path)
+### D5 — Search and event page (read path)
 
 ```mermaid
 sequenceDiagram
   participant V as Visitor (React)
   participant P as Presentation
-  participant U as Usecase GetEvent / SearchEvents
+  participant U as Usecase SearchEvents / GetEvent
   participant C as Redis adapter
   participant R as Repository (pg)
-  V->>P: GET /api/events?q=... or GET /api/events/:id
-  P->>U: searchEvents(q, cursor) or getEvent(id)
+  V->>P: GET /api/events?q=...&state=...&from=...&to=... or GET /api/events/:id
+  P->>U: searchEvents(filters, cursor) or getEvent(id)
   U->>C: GET cached page or summary (timeout 100 ms)
   alt hit
     C-->>U: JSON
   else miss, timeout or Redis down
-    U->>R: query events, areas, counts (indexed)
+    U->>R: full-text query on title_tsv with filters, or load event and counts (indexed)
     U->>C: SET with TTL and jitter (errors ignored)
   end
   U-->>P: data (404 when the event id is unknown)
   P-->>V: 200
-  V->>P: GET /api/events/:id/attendees?area=&status=&cursor=
+  V->>P: GET /api/events/:id/attendees?status=&cursor=
   P->>U: listAttendees(...)
   U->>R: keyset page by seq (never cached)
-  P-->>V: 200 items
+  P-->>V: 200 items (404 for an unknown event, 400 for a bad status or cursor)
 ```
 
 ### D6 — Near-realtime updates (SSE)
@@ -192,8 +198,8 @@ sequenceDiagram
 sequenceDiagram
   participant V as Visitor (React)
   participant P as Presentation (API instance)
-  participant C as Redis adapter
   participant S as Usecase StreamUpdates
+  participant C as Redis adapter
   participant U as Usecase SignUp / Cancel (any instance)
   V->>P: GET /api/events/:id/stream
   P->>S: streamUpdates(eventId, onMessage)
@@ -204,8 +210,8 @@ sequenceDiagram
   S-->>P: onMessage(counts)
   P-->>V: event: seats, data: counts
   V->>P: GET /api/events/:id (refetch summary and lists)
-  Note over S,C: Redis unreachable: the stream stays open with heartbeats only, and the client keeps its last data
-  Note over V,P: Client closes: unsubscribe when the last viewer of an event leaves. Reconnect: EventSource retries, client refetches.
+  Note over S,C: Redis unreachable, the stream stays open with heartbeats only and the client keeps its last data
+  Note over V,P: Client closes, unsubscribe when the last viewer of an event leaves. Reconnect, EventSource retries and the client refetches.
 ```
 
 ### D7 — Counter rebuild
@@ -217,7 +223,7 @@ sequenceDiagram
   participant R as Repository (pg)
   U->>C: EXISTS seats counter
   alt key missing
-    U->>R: BEGIN, SELECT area FOR UPDATE, count confirmed
+    U->>R: BEGIN, SELECT event FOR UPDATE, count confirmed
     U->>C: SET counter = count NX
     U->>R: COMMIT
   end
@@ -226,21 +232,26 @@ sequenceDiagram
 
 ## Failure and edge cases
 
-- Capacity or area full: every further sign-up waitlists; waitlist has no upper limit.
-- Duplicate email in the event: 409, counter restored, no row (partial unique index).
-- Cancel of a waitlisted person: no promotion; cancelling twice returns 404.
-- Redis down: reads served from Postgres; sign-up and cancel return 503 (assumption A6, Q3).
-- Redis restarted empty: counters rebuilt from Postgres before use (D7, residual risk A13).
-- Postgres insert fails after `INCR`: `DECR` compensates (D2, R14).
-- Process crashes between `INCR` and the compensating `DECR`: the counter overstates by one until
-  the key is rebuilt. The integration test asserts counter == confirmed count after a failure run.
+- Event full: every further sign-up waitlists, and the waitlist has no upper limit.
+- Duplicate email in the event, including a cancelled one: 409, counter restored, no row.
+- Cancel with a wrong id or a wrong email: 404, nothing changes. Cancelling twice returns 404.
+- Create event without the admin token: 401, nothing written.
+- Redis down: reads served from Postgres, sign-up and cancel return 503 (R21).
+- Redis restarted empty: the counter is rebuilt from Postgres before use (D7, residual risk A13).
+- Postgres insert or COMMIT fails after the seat was taken: `DECR` compensates (D2, R15).
+- Process crashes between taking the seat and the compensating `DECR`: the counter overstates by
+  one until the key is rebuilt. The integration test asserts counter == confirmed count after a
+  failure run.
 
 ## Concurrency
 
-The seat decision is one atomic Redis `INCR`: no read-then-write on the counter. The slow paths
-(waitlist join, cancel, promotion, counter rebuild) take the ticket area row lock in Postgres, so
-they are serialized per area. A freed seat with a non-empty waitlist is handed to the first
-waitlisted person inside the same transaction, keeping the counter unchanged. Duplicate email is a
-partial unique index, not an application check. Cache invalidation and SSE publish run after
-commit. Isolation is `READ COMMITTED`; the lock and the constraint prevent the races. Reviewed by
+The seat decision is one atomic Redis Lua script (`INCR` only while the value is below the
+capacity, else -1): no read-then-write, and overflow sign-ups never inflate the counter, so a
+rejection always means the event really is full. The counter is therefore always between 0 and the
+capacity. The slow paths
+(waitlist join, cancel, promotion, counter rebuild) take the event row lock in Postgres, so they are
+serialized per event. A freed seat with a non-empty waitlist is handed to the first waitlisted
+person inside the same transaction, keeping the counter unchanged. Duplicate email is a unique
+index, not an application check. Cache invalidation and SSE publish run after commit. Isolation is
+`READ COMMITTED`, and the lock and the constraint prevent the races. Reviewed by
 `concurrency-reviewer`.
