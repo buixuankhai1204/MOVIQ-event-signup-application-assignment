@@ -87,8 +87,10 @@ epic/<id>`. Set the row to `in-progress`.
 
 Keep each implementer's agent id. Fix rounds go back to the same agent with SendMessage.
 
-Model: pass `model: "haiku"` for a task whose Size is S and whose Skill is `none`; every other task
-keeps the default. A fix round that fails twice on Haiku goes to the default model.
+Model: pass the task row's `Model` column as the agent's `model` (`haiku` or `sonnet`); when the
+column is missing, use `haiku` for a task whose Size is S and whose Skill is `none`, and `sonnet`
+otherwise. A fix round that fails twice on Haiku goes to Sonnet. Reviewers and the verifier keep
+their own defaults.
 
 When an implementer returns:
 

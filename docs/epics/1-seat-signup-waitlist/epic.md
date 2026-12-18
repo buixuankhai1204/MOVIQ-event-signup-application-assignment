@@ -26,6 +26,7 @@ ticket areas instead of seat numbers, Redis counter, SSE.
 In: create event with ticket areas; search/list events; event page (details, seats left per area,
 attendee list, waitlist); sign up; waitlist with position; cancel with promotion; SSE stream of
 seat counts; Redis seat counter and read cache; seed data; README run instructions.
+This is sign-up behavior, not booking: a sign-up reserves a place, with no payment, no hold timer and no checkout.
 Out: E2E tests, login or accounts, email sending, payments, seat numbers, event edit or delete,
 load testing (the 100,000-seat path is designed for, not measured), Redis Cluster.
 
@@ -54,6 +55,20 @@ load testing (the 100,000-seat path is designed for, not measured), Redis Cluste
 | R19 | When an operator runs the seed script on a migrated database, the system shall load three sample events with ticket areas and attendees. | integration: after `migrate` and `seed`, the event list returns 3 events and the largest area has 200 attendees |
 
 ## Assumptions
+
+### Product assumptions (from the user)
+
+- P1: The app supports entertainment events such as fan meetings and small concerts, and uses
+  sign-up behavior (register, waitlist, cancel), not booking (no payment, hold or checkout).
+- P2: Each event can serve 10,000 seats.
+- P3: Search events must answer in under 300 ms with high availability.
+- P4: Sign-up is highly consistent: no race condition may oversell or double-promote.
+- P5: The system is read heavy (about 100 reads per write) and must support high read throughput.
+- P6: No specific seats: the unit of capacity is the ticketing area (A1).
+- P7: Traffic can scale to 100,000 seats per event (see A11).
+
+### Design assumptions
+
 
 Every default chosen without asking the user. Each has a one-line reason.
 
@@ -118,4 +133,5 @@ Every default chosen without asking the user. Each has a one-line reason.
 ## Review log
 
 - 2026-12-18: first draft.
+- 2026-12-18: user comments: product assumptions P1 to P7, sign-up not booking, model per task, fewer and more meaningful tests (see tasks.md change log).
 - 2026-12-18: after spec review: split R8, R10, R11; added R16 to R18; R15 now an integration assertion; capacity CHECK 1 to 100,000; added A14; list cache lag stated in A9.

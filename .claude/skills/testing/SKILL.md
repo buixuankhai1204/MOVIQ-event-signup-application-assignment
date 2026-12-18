@@ -33,6 +33,11 @@ No E2E or browser tests. Do not add them unless the brief changes.
 - Keep the integration suite to about 4 to 6 tests. Truncate tables between tests; never point
   it at the development database. The database URL comes from `TEST_DATABASE_URL`.
 - Delete tests that only restate the implementation.
+- Keep the whole suite small: about 15 unit tests and about 12 integration tests for the epic. Most
+  of them cover sign-up, the waitlist queue, cancel and promotion; skip tests for routes, getters
+  and React screens unless one hides a bug nothing else can see.
+- One behaviour per test, arranged as setup, one action, one assertion group. No shared mutable
+  fixtures between tests.
 
 ## Why these tests
 
