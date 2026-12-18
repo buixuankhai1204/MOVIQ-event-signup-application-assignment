@@ -52,7 +52,8 @@ future date, 1–100,000 capacity, unique area names, name and email shape). Por
 `ReadCache`, `UpdatePublisher`, `UpdateSubscriber`. Use cases: `createEvent` (D1), `searchEvents`,
 `getEvent`, `listAttendees` (D5) and `streamUpdates` (D6), all against fakes. Unit tests (only two
 files, about 5 tests): `createEvent` rejects capacity 0, a past date and duplicate area names;
-`getEvent` still answers when the cache throws. This task is the one planned
+`getEvent` still answers when the cache throws; `createEvent` also accepts a valid input and rejects
+no areas (rows of one table-driven test). This task is the one planned
 exception to one-layer-per-task: the read use cases are small and share the ports. Out of scope: SQL,
 Redis, HTTP, sign-up and cancel.
 
@@ -61,9 +62,10 @@ Redis, HTTP, sign-up and cancel.
 Migrations create the three tables and indexes from design.md, with `down` sections. The repository
 implements the ports with parameterised SQL; the use case owns the transaction. `npm run migrate` applies
 migrations; `npm run seed` loads 3 events (areas of 5, 500 and 10,000 seats, the largest with 200
-attendees) so the R15 test has data to read. Integration tests (4): partial unique email index,
+attendees) so the R15 test has data to read. Integration tests (5): partial unique email index,
 rollback leaves no row, area `FOR UPDATE` blocks a second transaction, waitlist order and position
-by `seq` including after a waitlisted cancel. Out of scope: Redis.
+by `seq` including after a waitlisted cancel (R16), and after `migrate` and `seed` the list returns
+3 events and the largest area has 200 attendees (R19). Out of scope: Redis.
 
 ### T4 — Redis adapters
 
@@ -83,17 +85,21 @@ the next person waitlists at position 1 then 2 (R4, R5); a repository failure af
 calls `DECR` (R14); cancelling a confirmed attendee promotes the earliest waitlisted person and
 leaves the counter unchanged (R8); cancelling with an empty waitlist calls `DECR` (R9); cancelling a
 waitlisted attendee promotes no one (R10); the published payload holds ids and counts only (R17).
-Integration tests: 20 parallel sign-ups on capacity 5, then
+Integration tests (5): 20 parallel sign-ups on capacity 5, then
 concurrent cancels, then assert counter == confirmed count and waitlist positions 1..n (R7, R8,
 R16); a sign-up racing a cancel is waitlisted (R18); a sign-up publishes a message and clears the
-summary key (R11). Size: about 400 lines with tests; if the implementer reports more, split into
+summary key (R11); a duplicate email returns a conflict and leaves the counter equal to the confirmed
+count (R6); with the counter key deleted, the next sign-up is correct and the counter matches
+Postgres (R13). Size: about 400 lines with tests; if the implementer reports more, split into
 sign-up (R4–R7, R13, R14, R18) and cancel (R8–R10, R16). Out of scope: HTTP.
 
 ### T6 — HTTP API and SSE
 
 Express routes exactly as in the Routes table: schema validation, generic error bodies with a
 request id, `503` mapping for Redis-down, SSE through `streamUpdates` with heartbeat and clean-up
-on client close. Integration tests with `supertest` (about 4): sign-up then cancel over HTTP; Redis stopped still serves
+on client close. Integration tests with `supertest` (5): sign-up then cancel over HTTP; the read path on seeded
+data: list in `starts_at` order, `q` narrows by title prefix, page 2 continues, and the event page
+shows seats left, 3 attendees and the waitlist in order (R2, R3); Redis stopped still serves
 `GET /api/events/:id` (R12); 200 sequential cache-hit reads on seeded data have p95 below 300 ms
 (R15). Out of scope: React.
 
@@ -115,6 +121,6 @@ done, time spent, the `curl` timings, AI usage notes placeholder. Out of scope: 
 ## Change log
 
 - 2026-12-18: first draft.
-- 2026-12-18: revision after the user's comments: added the Model column (haiku for T1 and T7, sonnet for the rest), cut tests to sign-up and waitlist focus (about 8 unit tests in T5, 5 in T2, 4 + 3 + 4 integration), product assumptions P1 to P7 added to epic.md.
+- 2026-12-18: revision after the user's comments: added the Model column (haiku for T1 and T7, sonnet for the rest), cut tests to sign-up and waitlist focus (about 8 unit tests in T5, 5 in T2, integration 5 in T3, 3 in T4, 5 in T5, 5 in T6), product assumptions P1 to P7 added to epic.md.
 - 2026-12-18: round 2: T3 and T4 now depend on T2 (waves recomputed, plan is 7 waves deep), exact IDs for T6, R17 owned by T5, `dev`/`migrate`/`seed` scripts owned, web test assertions named, R19 added.
 - 2026-12-18: after spec review: folded read use cases into T2, split React into T7 and T8, added `UpdateSubscriber` port and `streamUpdates`, made R15 an integration assertion, split R8, R10, R11, added R16 to R18.
