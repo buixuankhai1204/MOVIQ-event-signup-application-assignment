@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type SyntheticEvent } from "react";
 import { searchEvents } from "../api/client";
 import type { EventState, EventSummary, SearchParams } from "../api/types";
 
@@ -65,7 +65,7 @@ export function EventList() {
       });
   }, [filters]);
 
-  function applyFilters(event: FormEvent<HTMLFormElement>) {
+  function applyFilters(event: SyntheticEvent<HTMLFormElement>) {
     event.preventDefault();
     setFilters(draft);
   }
@@ -149,7 +149,7 @@ export function EventList() {
               <a href={`#/events/${event.id}`}>{event.title}</a>
               <span className="meta">{new Date(event.startsAt).toLocaleString()}</span>
               <span className="meta">Capacity {event.capacity}</span>
-              {event.seatsLeft === 0 && <span className="badge">Full</span>}
+              {event.waitlistLength > 0 && <span className="badge">Full</span>}
             </li>
           ))}
         </ul>

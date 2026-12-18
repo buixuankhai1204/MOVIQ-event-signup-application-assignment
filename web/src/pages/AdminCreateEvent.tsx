@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useState, type SyntheticEvent } from "react";
 import { ApiError, createEvent } from "../api/client";
 import type { CreatedEvent } from "../api/types";
 
@@ -100,11 +100,11 @@ export function AdminCreateEvent() {
     storeToken(value);
   }
 
-  function update<K extends keyof FormValues>(key: K, value: string) {
+  function update(key: keyof FormValues, value: string) {
     setValues((previous) => ({ ...previous, [key]: value }));
   }
 
-  async function submit(event: FormEvent<HTMLFormElement>) {
+  async function submit(event: SyntheticEvent<HTMLFormElement>) {
     event.preventDefault();
     setServerError(null);
     setCreated(null);

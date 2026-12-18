@@ -29,7 +29,7 @@ function isErrorBody(value: unknown): value is ErrorBody {
 }
 
 function fieldsOf(body: ErrorBody): Record<string, string> | undefined {
-  const fields = body.fields;
+  const fields: unknown = body.fields;
   if (typeof fields !== "object" || fields === null) return undefined;
   const out: Record<string, string> = {};
   for (const [key, value] of Object.entries(fields)) {
@@ -51,6 +51,9 @@ async function request<T>(path: string, init: RequestInit): Promise<T> {
       throw new ApiError(response.status, body.error, fieldsOf(body));
     }
     throw new ApiError(response.status, `Request failed with status ${String(response.status)}.`);
+  }
+  if (typeof body !== "object" || body === null) {
+    throw new ApiError(response.status, "The server sent an unexpected response.");
   }
   return body as T;
 }
